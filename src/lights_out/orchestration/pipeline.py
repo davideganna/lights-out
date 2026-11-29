@@ -20,9 +20,10 @@ from ..agents.risk import find_risk_flags, format_risk_flags
 from ..core.config import Config
 from ..core.models import PRFeedback, Ticket
 from ..core.routing import Route, RoutingError, resolve
+from ..core.tracker import Tracker
 from ..integrations.alerts import NullAlerter
 from ..integrations.github import GitHubClient, GitHubError, PRState
-from ..integrations.trello import TrelloClient, TrelloError
+from ..integrations.trello import TrelloError
 from ..reporting.report import write_reports
 from ..reporting.store import Run, Store
 from .health import AGENT_BEAT_S, Heartbeat
@@ -66,7 +67,7 @@ class Pipeline:
     def __init__(
         self,
         cfg: Config,
-        trello: TrelloClient,
+        tracker: Tracker,
         github_factory: Callable[[str], GitHubClient],
         store: Store,
         agents_factory: Callable[[Path, float, Config], AgentsProtocol],
@@ -77,7 +78,7 @@ class Pipeline:
     ):
         self.alerter = alerter or NullAlerter()
         self.cfg = cfg
-        self.trello = trello
+        self.tracker = tracker
         self.github_factory = github_factory
         self.store = store
         self.agents_factory = agents_factory
@@ -119,11 +120,11 @@ class Pipeline:
 
         ticker = asyncio.create_task(self._tick())
         try:
-            ticket = self.trello.get_ticket(stub.id)
+            ticket = self.tracker.get_ticket(stub.id)
             allowed = self.cfg.allowed_members
             if allowed:
-                me = self.trello.me()
-                who = self.trello.queued_by(stub.id, lists.ready, me)
+                me = self.tracker.me()
+                who = self.tracker.queued_by(stub.id, lists.ready, me)
                 if who is None or who.lower() not in allowed:
                     reason = "Only cards queued by allowed members are processed; " + (
                         f"queued by @{who}" if who else "queued by an unknown member"
@@ -142,7 +143,7 @@ class Pipeline:
                     self.cfg.runs_dir / str(run_id), min(rcfg.max_ticket_usd, budget_usd), rcfg
                 )
             self.store.set_repo(run_id, route.repo)
-            self.trello.comment(stub.id, f"{BOT} picked this up (run #{run_id}), working on `{route.repo}`.")
+            self.tracker.comment(stub.id, f"{BOT} picked this up (run #{run_id}), working on `{route.repo}`.")
             github = self.github_factory(route.repo)
 
             set_stage("workspace")
@@ -154,7 +155,7 @@ class Pipeline:
             if triage.decision != "proceed":
                 return self._send_back(ticket, run_id, agents.spent_usd, triage.summary, triage.questions)
             self._move(ticket.id, lists.triaged)
-            self.trello.comment(ticket.id, f"{BOT} plan:\n\n{triage.plan}")
+            self.tracker.comment(ticket.id, f"{BOT} plan:\n\n{triage.plan}")
 
             set_stage("implement")
             self._move(ticket.id, lists.in_progress)
@@ -188,7 +189,7 @@ class Pipeline:
 
         except EmptyRepositoryError:
             # Not the ticket's fault: put it back (it stays queued until the repo is fixed).
-            self.trello.move(stub.id, lists.ready)
+            self.tracker.move(stub.id, lists.ready)
             self.store.finish(
                 run_id,
                 status="interrupted",
@@ -199,12 +200,12 @@ class Pipeline:
         except asyncio.CancelledError:
             # Service shutting down: put the card back and record the run, then keep unwinding.
             try:
-                self.trello.comment(
+                self.tracker.comment(
                     stub.id,
                     f"{BOT} was stopped (service shutting down) during stage '{stage}'; "
                     f"the card is back in **{lists.ready}** and will be retried.",
                 )
-                self.trello.move(stub.id, lists.ready)
+                self.tracker.move(stub.id, lists.ready)
             except Exception:  # noqa: BLE001
                 log.exception("[#%s] could not put the card back during shutdown", stub.short_id)
             self.store.finish(
@@ -222,7 +223,7 @@ class Pipeline:
                 if not isinstance(e, (AgentError, BudgetExceeded)):
                     log.exception("[#%s] unexpected error", stub.short_id)
             msg = f"{e}" + (f"\n\n{detail}" if detail else "")
-            self.trello.comment(
+            self.tracker.comment(
                 stub.id,
                 f"{BOT} couldn't finish this ticket (stage: {stage_name}).\n\n{msg}"
                 f"\n\nMove the card back to **{lists.ready}** to retry after adjusting it.",
@@ -318,12 +319,12 @@ class Pipeline:
 
         ticker = asyncio.create_task(self._tick())
         try:
-            ticket = self.trello.get_ticket(run.card_id)
+            ticket = self.tracker.get_ticket(run.card_id)
             if self.cfg.allowed_members:
-                self._filter_comments(ticket, self.trello.me())
+                self._filter_comments(ticket, self.tracker.me())
             github = self.github_factory(run.repo)
             started = f"{BOT} started a revision (run #{run_id}) after this feedback:\n\n{feedback_md}"
-            self.trello.comment(run.card_id, started)
+            self.tracker.comment(run.card_id, started)
             github.comment_pr(pr.number, started)
             self._move(run.card_id, lists.in_progress)
 
@@ -401,7 +402,7 @@ class Pipeline:
             "The branch may already have been updated before this failed; a human needs to take a look."
         )
         try:
-            self.trello.comment(run.card_id, text)
+            self.tracker.comment(run.card_id, text)
             self._move(run.card_id, self.cfg.lists.pr_opened)
             self.github_factory(run.repo).comment_pr(pr.number, text)
         except (TrelloError, GitHubError, httpx.HTTPError):
@@ -417,7 +418,7 @@ class Pipeline:
     def _move(self, card_id: str, list_name: str) -> None:
         """Move a card; an empty list name means that stage column is disabled."""
         if list_name:
-            self.trello.move(card_id, list_name)
+            self.tracker.move(card_id, list_name)
 
     def _refresh_dashboard(self) -> None:
         """Rewrite the dashboard data so the page follows a card live. Never fails a card."""
@@ -459,13 +460,13 @@ class Pipeline:
         lists = self.cfg.lists
         qs = "".join(f"{i}. {q}\n" for i, q in enumerate(questions, 1))
         reply = "Reply in a comment, then move" if questions else "Fix the card, then move"
-        self.trello.comment(
+        self.tracker.comment(
             ticket.id,
             f"{BOT} needs more information before implementing this.\n\n{summary}\n\n"
             + (f"{qs}\n" if qs else "")
             + f"{reply} the card back to **{lists.ready}**.",
         )
-        self.trello.move(ticket.id, lists.needs_info)
+        self.tracker.move(ticket.id, lists.needs_info)
         self.store.finish(run_id, status="needs_info", cost_usd=cost, summary=summary)
         self.alerter.send(
             "needs_info",
@@ -519,7 +520,7 @@ class Pipeline:
             )
             on_pr(pr.url)
             self._move(ticket.id, lists.pr_opened)
-            self.trello.comment(ticket.id, f"{BOT} opened {pr.url}; waiting for CI.")
+            self.tracker.comment(ticket.id, f"{BOT} opened {pr.url}; waiting for CI.")
             set_stage("ci")
             ci, failed = github.wait_for_ci(
                 sha, timeout_s=cfg.ci_timeout_s, grace_s=cfg.ci_grace_s, on_poll=self.heartbeat.beat
@@ -534,7 +535,7 @@ class Pipeline:
                         f"{BOT} did not merge this: it needs human approval.\n\n{bullets}\n"
                         "A human must review and merge this PR.",
                     )
-                    self.trello.comment(
+                    self.tracker.comment(
                         ticket.id,
                         f"{BOT} opened {pr.url} and CI passed, but it needs human approval before merging:\n\n"
                         f"{bullets}\nA human must review and merge it.",
@@ -562,8 +563,8 @@ class Pipeline:
                         continue
                     raise
                 github.delete_branch(branch)
-                self.trello.comment(ticket.id, f"{BOT} implemented and merged this: {pr.url}\n\n{summary}")
-                self.trello.move(ticket.id, lists.done)
+                self.tracker.comment(ticket.id, f"{BOT} implemented and merged this: {pr.url}\n\n{summary}")
+                self.tracker.move(ticket.id, lists.done)
                 self.store.finish(run_id, status="merged", cost_usd=cost, summary=summary, pr_url=pr.url)
                 ws.cleanup()
                 return Outcome("merged", summary=summary, pr_url=pr.url)
@@ -595,7 +596,7 @@ class Pipeline:
                 "timeout": f"CI didn't finish within {cfg.ci_timeout_s // 60} minutes",
                 "none": "the repository has no CI checks, and MERGE_WITHOUT_CI is off",
             }[ci]
-            self.trello.comment(ticket.id, f"{BOT} opened {pr.url} but didn't merge it: {reason}. Please take a look.")
+            self.tracker.comment(ticket.id, f"{BOT} opened {pr.url} but didn't merge it: {reason}. Please take a look.")
             self._move(ticket.id, lists.failed or lists.needs_info)
             self.store.finish(run_id, status="pr_open", cost_usd=cost, summary=summary, pr_url=pr.url, error=reason)
             self._alert_pr_open(ticket, reason, pr.url)

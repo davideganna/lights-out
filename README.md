@@ -197,6 +197,7 @@ Instead of `init`, do it by hand:
      *Administration* set to read so `doctor` can verify branch protection (without it, `doctor` only warns).
    - Or, instead of a personal token, a GitHub App: see [Using a GitHub App](#using-a-github-app).
    - `TRELLO_BOARD_ID`: the board whose *Queued* column drives the work.
+   - `TRACKER`: the issue tracker (optional; `trello` is the default and the only value for now).
 2. Get the image and check: `docker compose pull && docker compose run --rm lights-out doctor`
    - `docker compose pull` uses the published image `ghcr.io/davideganna/lights-out:latest` (no local build).
    - `docker compose build` builds from your checkout instead, for local changes or unreleased code.

@@ -378,3 +378,18 @@ def test_cli_workspace_uses_repo_base_branch(env, tmp_path):
     provider = StaticTokenProvider("t")
     assert _workspace(cfg, "x", Route("web", "acme/web"), provider).base_branch == "develop"
     assert _workspace(cfg, "y", Route("lights-out", "davideganna/lights-out"), provider).base_branch == "main"
+
+
+def test_tracker_default_is_trello(env):
+    assert load().tracker == "trello"
+
+
+def test_tracker_invalid_value_is_an_error(env):
+    env.setenv("TRACKER", "jira")
+    with pytest.raises(ConfigError, match="TRACKER"):
+        load()
+
+
+def test_tracker_normalised_and_from_file(env, tmp_path):
+    write(env, tmp_path, {"tracker": " Trello "})
+    assert load().tracker == "trello"

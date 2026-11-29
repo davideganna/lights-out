@@ -8,7 +8,7 @@ from ..core.models import Ticket
 
 
 class MemoryTracker:
-    """The TrelloClient methods the pipeline uses, recording comments and moves."""
+    """The Tracker methods the pipeline uses, recording comments and moves."""
 
     def __init__(self, ticket: Ticket):
         self.ticket = ticket

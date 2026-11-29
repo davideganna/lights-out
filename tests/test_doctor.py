@@ -59,7 +59,7 @@ def other_checks(monkeypatch, cfg):
 
     PROTECTION["value"] = _full()
     PROTECTION["branches"] = []
-    monkeypatch.setattr(cli, "TrelloClient", FakeTrello)
+    monkeypatch.setattr(cli, "make_tracker", lambda cfg: FakeTrello())
     monkeypatch.setattr(cli, "GitHubClient", FakeGitHub)
 
 

@@ -24,9 +24,10 @@ from typing import Any
 import httpx
 
 from ..core.config import Config
+from ..core.tracker import Tracker
 from ..integrations.alerts import NullAlerter
 from ..integrations.github import GitHubError
-from ..integrations.trello import TrelloClient, TrelloError
+from ..integrations.trello import TrelloError
 from ..reporting.report import TRANSCRIPT_RE, write_reports
 from ..reporting.store import Store
 from .followup import FOLLOWUP_ERRORS, PRWatcher
@@ -40,7 +41,7 @@ class Scheduler:
     def __init__(
         self,
         cfg: Config,
-        trello: TrelloClient,
+        tracker: Tracker,
         store: Store,
         pipeline: Pipeline,
         heartbeat: Heartbeat | None = None,
@@ -52,7 +53,7 @@ class Scheduler:
         self._budget_alerted_day: str | None = None
         self.cfg = cfg
         self.pr_watcher = pr_watcher
-        self.trello = trello
+        self.tracker = tracker
         self.store = store
         self.pipeline = pipeline
         self.heartbeat = heartbeat if heartbeat is not None else Heartbeat()
@@ -74,10 +75,10 @@ class Scheduler:
                 error=f"Interrupted during stage '{run.stage}' (process restarted).",
             )
             try:
-                self.trello.comment(
+                self.tracker.comment(
                     run.card_id, "🤖 **lights-out** was interrupted while working on this; it will retry."
                 )
-                self.trello.move(run.card_id, self.cfg.lists.ready)
+                self.tracker.move(run.card_id, self.cfg.lists.ready)
             except Exception:  # noqa: BLE001
                 log.exception("Could not move card %s back", run.card_id)
             write_reports(self.store, self.cfg.reports_dir, run.day, runs_dir=self.cfg.runs_dir)
@@ -92,21 +93,21 @@ class Scheduler:
             f"#{run.id}); the branch may already have been updated. A human needs to take a look."
         )
         try:
-            self.trello.comment(run.card_id, text)
-            self.trello.move(run.card_id, self.cfg.lists.pr_opened)
+            self.tracker.comment(run.card_id, text)
+            self.tracker.move(run.card_id, self.cfg.lists.pr_opened)
             self.pipeline.github_factory(repo).comment_pr(number, text)
         except (TrelloError, GitHubError, httpx.HTTPError):
             log.exception("Could not report the interrupted revision of %s", pr_url)
         write_reports(self.store, self.cfg.reports_dir, run.day, runs_dir=self.cfg.runs_dir)
 
     def next_card(self, day: str):
-        for card in self.trello.cards_in(self.cfg.lists.ready):
+        for card in self.tracker.cards_in(self.cfg.lists.ready):
             if self.store.attempts(card.id, day) < MAX_ATTEMPTS_PER_DAY:
                 return card
             if card.id not in self._skipped:
                 self._skipped.add(card.id)
                 log.warning("Card #%s already attempted %d times today; skipping", card.short_id, MAX_ATTEMPTS_PER_DAY)
-                self.trello.comment(
+                self.tracker.comment(
                     card.id,
                     f"🤖 **lights-out** already tried this card {MAX_ATTEMPTS_PER_DAY} "
                     "times today, so it won't pick it up again until tomorrow.",

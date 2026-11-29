@@ -27,6 +27,7 @@ lists:
   needs_info: Needs Info
   failed: Failed
   done: Done
+tracker: trello  # only trello for now
 trello_board_id: ''
 default_repo: ''
 base_branch: main

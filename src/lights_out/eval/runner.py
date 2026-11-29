@@ -18,8 +18,8 @@ from typing import TextIO, cast
 from ..agents.agents import AgentsProtocol, ClaudeAgents
 from ..core import config as config_module
 from ..core.config import Config, Lists, _effort, _get
+from ..core.tracker import Tracker
 from ..integrations.github import GitHubClient
-from ..integrations.trello import TrelloClient
 from ..orchestration.pipeline import Pipeline
 from ..orchestration.workspace import Workspace
 from ..reporting.store import Store
@@ -159,7 +159,7 @@ async def run_task(
         origin = make_origin(sample_repo, task.setup_patch, tmp)
         pipe = Pipeline(
             cfg,
-            cast(TrelloClient, MemoryTracker(ticket)),
+            cast(Tracker, MemoryTracker(ticket)),
             github_factory=lambda repo: cast(GitHubClient, LocalGitHub()),
             store=store,
             agents_factory=agents_factory or (lambda d, b, c: ClaudeAgents(c, d, b)),

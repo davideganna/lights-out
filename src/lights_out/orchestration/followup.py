@@ -12,9 +12,10 @@ import httpx
 
 from ..core.config import Config
 from ..core.models import PRFeedback
+from ..core.tracker import Tracker
 from ..integrations.alerts import NullAlerter
 from ..integrations.github import GitHubClient, GitHubError, PRState
-from ..integrations.trello import TrelloClient, TrelloError
+from ..integrations.trello import TrelloError
 from ..reporting.report import write_reports
 from ..reporting.store import Run, Store
 from .pipeline import BOT, MAX_ATTEMPTS_PER_DAY, Outcome, today
@@ -32,7 +33,7 @@ class PRWatcher:
     def __init__(
         self,
         cfg: Config,
-        trello: TrelloClient,
+        tracker: Tracker,
         store: Store,
         github_factory: Callable[[str], GitHubClient],
         clock: Callable[[], float] = time.monotonic,
@@ -43,7 +44,7 @@ class PRWatcher:
         self.revise = revise
         self.alerter = alerter or NullAlerter()
         self.cfg = cfg
-        self.trello = trello
+        self.tracker = tracker
         self.store = store
         self.github_factory = github_factory
         self.clock = clock
@@ -93,12 +94,12 @@ class PRWatcher:
 
     def _move(self, card_id: str, list_name: str) -> None:
         if list_name:
-            self.trello.move(card_id, list_name)
+            self.tracker.move(card_id, list_name)
 
     def _move_if_pr_opened(self, card_id: str, target: str) -> None:
         """Move the card unless a human already moved it out of the PR Opened list."""
         pr_opened = self.cfg.lists.pr_opened
-        if pr_opened and self.trello.card_list(card_id) != pr_opened:
+        if pr_opened and self.tracker.card_list(card_id) != pr_opened:
             log.info("Card %s is no longer in '%s'; not moving it", card_id, pr_opened)
             return
         self._move(card_id, target)
@@ -110,7 +111,7 @@ class PRWatcher:
         pr = gh.get_pr(n)
         if pr.merged:
             who = pr.merged_by or "someone"
-            self.trello.comment(run.card_id, f"{BOT} {pr.url} was merged by @{who}.")
+            self.tracker.comment(run.card_id, f"{BOT} {pr.url} was merged by @{who}.")
             self._move_if_pr_opened(run.card_id, lists.done)
             self.store.resolve_pr(run.id, status="merged", event="merged_by_human")
             if pr.head_ref.startswith("agent/"):
@@ -120,7 +121,7 @@ class PRWatcher:
                     log.exception("Could not delete branch %s", pr.head_ref)
             return True
         if pr.state == "closed":
-            self.trello.comment(run.card_id, f"{BOT} {pr.url} was closed without merging.")
+            self.tracker.comment(run.card_id, f"{BOT} {pr.url} was closed without merging.")
             self._move_if_pr_opened(run.card_id, lists.failed or lists.needs_info)
             self.store.resolve_pr(run.id, status="failed", event="pr_closed", error="PR closed without merging")
             self.alerter.send(
@@ -245,7 +246,7 @@ class PRWatcher:
             return False
         gh.delete_branch(pr.head_ref)
         gh.comment_pr(pr.number, f"{BOT} merged this on @{user}'s approval.")
-        self.trello.comment(run.card_id, f"{BOT} merged {pr.url} on @{user}'s approval.\n\n{run.summary}")
+        self.tracker.comment(run.card_id, f"{BOT} merged {pr.url} on @{user}'s approval.\n\n{run.summary}")
         self._move(run.card_id, self.cfg.lists.done)
         self.store.resolve_pr(run.id, status="merged", event="merged_on_approval")
         return True
