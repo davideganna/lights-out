@@ -27,8 +27,13 @@ lists:
   needs_info: Needs Info
   failed: Failed
   done: Done
-tracker: trello  # only trello for now
+tracker: trello  # trello or jira
 trello_board_id: ''
+# Jira Cloud (tracker: jira); JIRA_API_TOKEN goes in .env. See README "Using Jira".
+jira_base_url: ''
+jira_email: ''
+jira_project_key: ''
+jira_jql: ''
 default_repo: ''
 base_branch: main
 allowed_members: []

@@ -5,11 +5,12 @@ from __future__ import annotations
 import httpx
 
 from ..core.models import Comment, Ticket
+from ..core.tracker import TrackerError
 
 API = "https://api.trello.com/1"
 
 
-class TrelloError(RuntimeError):
+class TrelloError(TrackerError):
     pass
 
 

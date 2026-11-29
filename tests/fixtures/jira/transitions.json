@@ -1,0 +1,25 @@
+{
+  "transitions": [
+    {
+      "id": "11",
+      "name": "Start",
+      "to": {
+        "name": "In Progress"
+      }
+    },
+    {
+      "id": "21",
+      "name": "Finish",
+      "to": {
+        "name": "Done"
+      }
+    },
+    {
+      "id": "31",
+      "name": "Block",
+      "to": {
+        "name": "Needs Info"
+      }
+    }
+  ]
+}

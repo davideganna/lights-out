@@ -385,3 +385,70 @@ def test_doctor_checks_the_repositorys_own_base_branch(cfg, capsys):
     assert cli.cmd_doctor(cfg) == 1
     assert PROTECTION["branches"] == ["develop"]
     assert "develop" in capsys.readouterr().out
+
+
+# --- Jira ------------------------------------------------------------------------------------------
+def _jira(monkeypatch, cfg, statuses):
+    from jira_fake import FakeJira
+
+    cfg.tracker = "jira"
+    cfg.jira_project_key = "LO"
+    fake = FakeJira(
+        {
+            ("GET", "/myself"): {"accountId": "acc-bot"},
+            ("GET", "/project/LO/statuses"): [
+                {"name": "Task", "statuses": [{"id": str(i), "name": n} for i, n in enumerate(statuses)]}
+            ],
+            ("POST", "/search/jql"): {"issues": [{"key": "LO-1", "fields": {"summary": "x", "labels": []}}]},
+            ("GET", "/issue/LO-1/transitions"): {"transitions": [{"id": "1", "name": "Go", "to": {"name": "Triaged"}}]},
+        }
+    )
+    client = fake.client()
+    monkeypatch.setattr(cli, "make_tracker", lambda c: client)
+    monkeypatch.setattr(cli, "check_claude", lambda c: "m")
+    return fake
+
+
+def test_doctor_jira_ok(monkeypatch, cfg, capsys):
+    _jira(monkeypatch, cfg, cfg.lists.all())
+    assert cli.cmd_doctor(cfg) == 0
+    out = capsys.readouterr().out
+    assert "Jira: auth OK as acc-bot" in out
+    assert "transitions reachable from LO-1 (Queued): ['Triaged']" in out
+    assert "Trello" not in out
+
+
+def test_doctor_jira_missing_statuses_fail(monkeypatch, cfg, capsys):
+    _jira(monkeypatch, cfg, ["Queued", "Done"])
+    assert cli.cmd_doctor(cfg) == 1
+    out = capsys.readouterr().out
+    assert "missing statuses" in out and "Triaged" in out
+
+
+def test_doctor_jira_auth_failure(monkeypatch, cfg, capsys):
+    from jira_fake import FakeJira
+
+    client = FakeJira().client()  # every route is a 404
+    cfg.tracker = "jira"
+    monkeypatch.setattr(cli, "make_tracker", lambda c: client)
+    monkeypatch.setattr(cli, "check_claude", lambda c: "m")
+    assert cli.cmd_doctor(cfg) == 1
+    assert "Jira: FAILED:" in capsys.readouterr().out
+
+
+def test_setup_board_jira_reports_missing_statuses(monkeypatch, cfg, capsys):
+    _jira(monkeypatch, cfg, ["Queued", "Done"])
+    monkeypatch.setattr(cli.Config, "from_env", classmethod(lambda cls, **kw: cfg))
+    monkeypatch.setattr(cli, "provider_from_config", lambda c: None)
+    assert cli.main(["setup-board"]) == 1
+    err = capsys.readouterr().err
+    assert "Triaged" in err and "Workflows" in err
+
+
+def test_setup_board_jira_ok_prints_free_form_labels(monkeypatch, cfg, capsys):
+    _jira(monkeypatch, cfg, cfg.lists.all())
+    monkeypatch.setattr(cli.Config, "from_env", classmethod(lambda cls, **kw: cfg))
+    monkeypatch.setattr(cli, "provider_from_config", lambda c: None)
+    assert cli.main(["setup-board"]) == 0
+    out = capsys.readouterr().out
+    assert "All lists already exist." in out and "Jira labels are free-form; nothing to create." in out

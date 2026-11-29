@@ -12,10 +12,9 @@ import httpx
 
 from ..core.config import Config
 from ..core.models import PRFeedback
-from ..core.tracker import Tracker
+from ..core.tracker import Tracker, TrackerError
 from ..integrations.alerts import NullAlerter
 from ..integrations.github import GitHubClient, GitHubError, PRState
-from ..integrations.trello import TrelloError
 from ..reporting.report import write_reports
 from ..reporting.store import Run, Store
 from .pipeline import BOT, MAX_ATTEMPTS_PER_DAY, Outcome, today
@@ -26,7 +25,7 @@ COMMAND = "/lights-out merge"
 
 # Failures expected while following up on one PR: API errors and outages, an unexpected response
 # shape, or the local database. They are logged and the PR is retried at the next poll.
-FOLLOWUP_ERRORS = (GitHubError, TrelloError, httpx.HTTPError, KeyError, TypeError, ValueError, sqlite3.Error)
+FOLLOWUP_ERRORS = (GitHubError, TrackerError, httpx.HTTPError, KeyError, TypeError, ValueError, sqlite3.Error)
 
 
 class PRWatcher:

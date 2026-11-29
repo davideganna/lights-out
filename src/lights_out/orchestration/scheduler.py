@@ -24,10 +24,9 @@ from typing import Any
 import httpx
 
 from ..core.config import Config
-from ..core.tracker import Tracker
+from ..core.tracker import Tracker, TrackerError
 from ..integrations.alerts import NullAlerter
 from ..integrations.github import GitHubError
-from ..integrations.trello import TrelloError
 from ..reporting.report import TRANSCRIPT_RE, write_reports
 from ..reporting.store import Store
 from .followup import FOLLOWUP_ERRORS, PRWatcher
@@ -96,7 +95,7 @@ class Scheduler:
             self.tracker.comment(run.card_id, text)
             self.tracker.move(run.card_id, self.cfg.lists.pr_opened)
             self.pipeline.github_factory(repo).comment_pr(number, text)
-        except (TrelloError, GitHubError, httpx.HTTPError):
+        except (TrackerError, GitHubError, httpx.HTTPError):
             log.exception("Could not report the interrupted revision of %s", pr_url)
         write_reports(self.store, self.cfg.reports_dir, run.day, runs_dir=self.cfg.runs_dir)
 

@@ -1162,3 +1162,93 @@ async def test_agents_are_built_from_the_routed_repository_config(cfg, origin):
     pipe2.agents_factory = factory
     await pipe2.process(TICKET, "n2", budget_usd=10)
     assert seen[-1] == "grep -qx ok feature.txt"
+
+
+async def test_full_run_on_a_fake_jira_project(cfg, origin):
+    from jira_fake import FakeJiraProject
+
+    jira = FakeJiraProject()
+    cfg.tracker = "jira"
+    client = jira.client()
+    ticket = client.get_ticket("LO-12")
+    assert ticket.branch == "agent/lo-12-add-filter"
+    gh = FakeGitHub("success")
+    store = Store(cfg.db_path)
+    pipe = Pipeline(
+        cfg,
+        client,
+        github_factory=lambda repo: gh,
+        store=store,
+        agents_factory=lambda d, budget, c: FakeAgents(),
+        workspace_factory=lambda t, route: Workspace(
+            cfg.workspaces_dir / t.id, repo_url=str(origin), base_branch="main", github_token=""
+        ),
+    )
+    out = await pipe.process(ticket, "2026-11-22", budget_usd=10)
+    assert out.status == "merged", out.error
+    assert gh.prs[0]["head"] == "agent/lo-12-add-filter"
+    moves = [h[3:] for h in jira.history if h.startswith("->")]
+    assert moves == ["Triaged", "In Progress", "Verifying", "Reviewing", "PR Opened", "Done"]
+    assert jira.history[-1] == "-> Done"
+    assert jira.status == "Done"
+    posts = [(p, b) for m, p, b in jira.requests if m == "POST" and p.endswith(("/comment", "/transitions"))]
+    assert posts[-1][0] == "/issue/LO-12/transitions"
+    assert jira.history == [
+        "comment",
+        "-> Triaged",
+        "comment",
+        "-> In Progress",
+        "-> Verifying",
+        "-> Reviewing",
+        "-> PR Opened",
+        "comment",
+        "comment",
+        "-> Done",
+    ]
+
+
+async def test_jira_bots_own_comments_survive_the_allowed_members_filter(cfg, origin):
+    from jira_fake import FakeJiraProject, fixture
+
+    jira = FakeJiraProject()
+    issue = fixture("issue")
+    issue["fields"]["comment"]["comments"].append(
+        {
+            "author": {"accountId": "acc-bot", "displayName": "Bot", "emailAddress": "bot@example.com"},
+            "created": "2026-11-03T00:00:00.000+0000",
+            "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [{"type": "paragraph", "content": [{"type": "text", "text": "my plan"}]}],
+            },
+        }
+    )
+    issue["fields"]["comment"]["total"] = 3
+    jira.routes[("GET", "/issue/LO-12")] = lambda r: {
+        **issue,
+        "fields": {**issue["fields"], "status": {"name": jira.status}},
+    }
+    cfg.allowed_members = ["alice@example.com"]
+    seen: list[list[str]] = []
+
+    class Spy(FakeAgents):
+        async def triage(self, ticket, cwd):
+            seen.append([c.text for c in ticket.comments])
+            return await super().triage(ticket, cwd)
+
+    client = jira.client()  # fresh: me() has not been called yet
+    pipe = Pipeline(
+        cfg,
+        client,
+        github_factory=lambda repo: FakeGitHub("success"),
+        store=Store(cfg.db_path),
+        agents_factory=lambda d, budget, c: Spy(),
+        workspace_factory=lambda t, route: Workspace(
+            cfg.workspaces_dir / t.id, repo_url=str(origin), base_branch="main", github_token=""
+        ),
+    )
+    stub = client.cards_in("Queued")[0]
+    out = await pipe.process(stub, "2026-11-22", budget_usd=10)
+    assert out.status == "merged", out.error
+    # Alice (allowed) and the bot itself are kept; Bob is dropped
+    assert seen == [["First", "my plan"]]

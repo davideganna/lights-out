@@ -6,7 +6,14 @@ All notable changes to lights-out are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Jira Cloud adapter (`TRACKER=jira`, REST API v3, email + API token): `JIRA_BASE_URL`, `JIRA_EMAIL`,
+  `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY` and optional `JIRA_JQL`. Stages map to status names, issues move by
+  workflow transition, and `doctor` / `setup-board` check the project's statuses. See README "Using Jira".
+- `TrackerError`, the common base of `TrelloError` and `JiraError`.
+
 ### Changed
+- Branch names use the lower-cased ticket id (`agent/lo-12-...` for Jira keys; Trello branches are unchanged).
 - Internal tracker interface: the pipeline, scheduler, PR watcher and CLI use a `Tracker` protocol
   (`core/tracker.py`) built by `make_tracker`. New setting `TRACKER` (default and only value: `trello`).
   No behaviour change.

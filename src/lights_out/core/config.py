@@ -22,6 +22,7 @@ _ORCHESTRATOR_SECRETS = (
     "GITHUB_APP_PRIVATE_KEY_FILE",
     "TRELLO_API_KEY",
     "TRELLO_TOKEN",
+    "JIRA_API_TOKEN",
     "ALERT_WEBHOOK_URL",
 )
 
@@ -67,7 +68,7 @@ REPO_OVERRIDE_KEYS: tuple[str, ...] = (
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 
 
-_TRACKER_NAMES = ("trello",)  # keep in sync with core/tracker.py TRACKERS
+_TRACKER_NAMES = ("trello", "jira")  # keep in sync with core/tracker.py TRACKERS
 
 
 class ConfigError(RuntimeError):
@@ -166,6 +167,12 @@ class Config:
     trello_board_id: str
     github_token: str
     tracker: str = "trello"  # which issue tracker to use (see core/tracker.py)
+    # Jira Cloud (TRACKER=jira); jira_jql is an extra JQL filter ANDed to every search
+    jira_base_url: str = ""
+    jira_email: str = ""
+    jira_project_key: str = ""
+    jira_jql: str = ""
+    jira_api_token: str = field(default="", repr=False)
     # Trello label -> "owner/repo"; a card's label picks the repository it is about.
     repo_labels: dict[str, str] = field(default_factory=dict)
     # Trello usernames (lowercase) whose queued cards are processed; empty = any board member
@@ -268,8 +275,26 @@ class Config:
         resolved = _resolve(env)
         values = {k: v for k, (v, _src) in resolved.items()}
         overrides = {} if "REPO_LABELS" in env else _file_repo_overrides(env)
-        for name in ("TRELLO_API_KEY", "TRELLO_TOKEN"):
-            _get(name, required=True)
+        tracker = str(values["tracker"]).strip().lower()
+        if tracker not in _TRACKER_NAMES:
+            raise ConfigError(f"TRACKER must be one of: {', '.join(_TRACKER_NAMES)}, got {values['tracker']!r}")
+        values["tracker"] = tracker
+        if tracker == "trello":
+            for name in ("TRELLO_API_KEY", "TRELLO_TOKEN"):
+                _get(name, required=True)
+        else:
+            _get("JIRA_API_TOKEN", required=True)
+            for key in ("jira_base_url", "jira_email", "jira_project_key"):
+                if not str(values[key]).strip():
+                    raise ConfigError(
+                        f"Missing required environment variable {key.upper()} (or {key} in lights-out.yaml)"
+                    )
+            base = str(values["jira_base_url"]).strip().rstrip("/")
+            if not base.startswith("https://"):
+                raise ConfigError(f"JIRA_BASE_URL must start with https://, got {base!r}")
+            values["jira_base_url"] = base
+            values["jira_email"] = str(values["jira_email"]).strip()
+            values["jira_project_key"] = str(values["jira_project_key"]).strip()
         app_id = _get("GITHUB_APP_ID").strip()
         key_file = _get("GITHUB_APP_PRIVATE_KEY_FILE").strip()
         if bool(app_id) != bool(key_file):
@@ -289,18 +314,16 @@ class Config:
         values["git_author_configured"] = (
             resolved["git_author_name"][1] != "default" or resolved["git_author_email"][1] != "default"
         )
-        if not values["trello_board_id"]:
+        if tracker == "trello" and not values["trello_board_id"]:
             raise ConfigError(
                 "Missing required environment variable TRELLO_BOARD_ID (or trello_board_id in lights-out.yaml)"
             )
-        values["tracker"] = str(values["tracker"]).strip().lower()
-        if values["tracker"] not in _TRACKER_NAMES:
-            raise ConfigError(f"TRACKER must be one of: {', '.join(_TRACKER_NAMES)}, got {values['tracker']!r}")
         simple = {k: v for k, v in values.items() if k != "repos" and not k.startswith("lists.")}
         cfg = cls(
             trello_api_key=_get("TRELLO_API_KEY"),
             trello_token=_get("TRELLO_TOKEN"),
             github_token=_get("GITHUB_TOKEN"),
+            jira_api_token=_get("JIRA_API_TOKEN"),
             repo_labels=values["repos"],
             repo_overrides=overrides,
             lists=Lists(**{n: values[f"lists.{n}"] for n in Lists().__dict__}),
@@ -338,6 +361,7 @@ FILE_SECRET_KEYS = (
     "github_app_private_key_file",
     "trello_api_key",
     "trello_token",
+    "jira_api_token",
     "alert_webhook_url",
     "claude_code_oauth_token",
     "anthropic_api_key",
@@ -348,6 +372,10 @@ FILE_SECRET_KEYS = (
 _SETTINGS: tuple[tuple[str, object, str], ...] = (
     ("tracker", "trello", "str"),
     ("trello_board_id", "", "str"),
+    ("jira_base_url", "", "str"),
+    ("jira_email", "", "str"),
+    ("jira_project_key", "", "str"),
+    ("jira_jql", "", "str"),
     ("allowed_members", [], "members"),
     ("default_repo", "", "str"),
     ("base_branch", "main", "str"),
@@ -388,6 +416,7 @@ _DISPLAY_SECRETS = (
     "GITHUB_APP_PRIVATE_KEY_FILE",
     "TRELLO_API_KEY",
     "TRELLO_TOKEN",
+    "JIRA_API_TOKEN",
     "ALERT_WEBHOOK_URL",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_API_KEY",

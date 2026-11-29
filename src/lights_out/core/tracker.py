@@ -7,7 +7,11 @@ from typing import Protocol, runtime_checkable
 from .config import Config, ConfigError
 from .models import Ticket
 
-TRACKERS = ("trello",)
+TRACKERS = ("trello", "jira")
+
+
+class TrackerError(RuntimeError):
+    """Base class of errors raised by tracker adapters."""
 
 
 @runtime_checkable
@@ -61,4 +65,8 @@ def make_tracker(cfg: Config) -> Tracker:
         from ..integrations.trello import TrelloClient  # deferred: core must not import integrations eagerly
 
         return TrelloClient(cfg.trello_api_key, cfg.trello_token, cfg.trello_board_id)
+    if cfg.tracker == "jira":
+        from ..integrations.jira import JiraClient
+
+        return JiraClient(cfg.jira_base_url, cfg.jira_email, cfg.jira_api_token, cfg.jira_project_key, cfg.jira_jql)
     raise ConfigError(f"Unknown TRACKER {cfg.tracker!r}; valid values: {', '.join(TRACKERS)}")
