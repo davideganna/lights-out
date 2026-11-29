@@ -7,6 +7,9 @@ All notable changes to lights-out are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- Internal tracker interface: the pipeline, scheduler, PR watcher and CLI use a `Tracker` protocol
+  (`core/tracker.py`) built by `make_tracker`. New setting `TRACKER` (default and only value: `trello`).
+  No behaviour change.
 - Dashboard redesign: dark-first theme (light still available), sticky top bar with live status, a
   "Running now" strip for cards in progress, KPI tiles with icons and delta badges, Chart/Table switches,
   status badges with SVG icons, an expandable runs table and a layout that fits phones. Still a single

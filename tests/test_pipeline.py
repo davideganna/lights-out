@@ -1008,7 +1008,7 @@ async def test_revision_uses_the_pr_branch_not_the_title(cfg, origin, tmp_path):
     gh = FakeGitHub("success")
     pipe, _, store = make(cfg, origin, FakeAgents(), gh)
     other = Ticket(**{**TICKET.__dict__, "title": "A new title"})
-    pipe.trello.ticket = other
+    pipe.tracker.ticket = other
     out = await pipe.revise(open_pr_run(store), pr_state(), [LINE_FB])
     assert out.status == "merged" and gh.prs[0]["head"] == BRANCH
     assert branch_file(origin, BRANCH, "revised.txt") == "revised\n"

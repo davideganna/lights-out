@@ -67,6 +67,9 @@ REPO_OVERRIDE_KEYS: tuple[str, ...] = (
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 
 
+_TRACKER_NAMES = ("trello",)  # keep in sync with core/tracker.py TRACKERS
+
+
 class ConfigError(RuntimeError):
     pass
 
@@ -162,6 +165,7 @@ class Config:
     trello_token: str
     trello_board_id: str
     github_token: str
+    tracker: str = "trello"  # which issue tracker to use (see core/tracker.py)
     # Trello label -> "owner/repo"; a card's label picks the repository it is about.
     repo_labels: dict[str, str] = field(default_factory=dict)
     # Trello usernames (lowercase) whose queued cards are processed; empty = any board member
@@ -289,6 +293,9 @@ class Config:
             raise ConfigError(
                 "Missing required environment variable TRELLO_BOARD_ID (or trello_board_id in lights-out.yaml)"
             )
+        values["tracker"] = str(values["tracker"]).strip().lower()
+        if values["tracker"] not in _TRACKER_NAMES:
+            raise ConfigError(f"TRACKER must be one of: {', '.join(_TRACKER_NAMES)}, got {values['tracker']!r}")
         simple = {k: v for k, v in values.items() if k != "repos" and not k.startswith("lists.")}
         cfg = cls(
             trello_api_key=_get("TRELLO_API_KEY"),
@@ -339,6 +346,7 @@ FILE_SECRET_KEYS = (
 # (key, default, kind) for every non-secret setting except `lists` and `repos`. The environment
 # variable is key.upper().
 _SETTINGS: tuple[tuple[str, object, str], ...] = (
+    ("tracker", "trello", "str"),
     ("trello_board_id", "", "str"),
     ("allowed_members", [], "members"),
     ("default_repo", "", "str"),

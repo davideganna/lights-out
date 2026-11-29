@@ -16,10 +16,10 @@ import httpx
 from .agents.agents import ClaudeAgents, check_claude
 from .core.config import Config, ConfigError, effective_settings, ignored_repo_overrides
 from .core.routing import Route
+from .core.tracker import Tracker, make_tracker
 from .integrations.alerts import Alerter
 from .integrations.github import GitHubClient, GitHubError
 from .integrations.github_auth import GitHubAppTokenProvider, TokenProvider, provider_from_config
-from .integrations.trello import TrelloClient
 from .orchestration.followup import PRWatcher
 from .orchestration.health import Heartbeat
 from .orchestration.pipeline import Pipeline
@@ -63,14 +63,14 @@ def _set_bot_author(cfg: Config, provider: TokenProvider) -> bool:
     return True
 
 
-def build(cfg: Config, provider: TokenProvider) -> tuple[TrelloClient, Store, Scheduler]:
-    trello = TrelloClient(cfg.trello_api_key, cfg.trello_token, cfg.trello_board_id)
+def build(cfg: Config, provider: TokenProvider) -> tuple[Tracker, Store, Scheduler]:
+    tracker = make_tracker(cfg)
     store = Store(cfg.db_path)
     alerter = Alerter(cfg.alert_webhook_url, cfg.alert_events)
     heartbeat = Heartbeat()
     pipeline = Pipeline(
         cfg,
-        trello,
+        tracker,
         github_factory=_github_factory(provider),
         store=store,
         agents_factory=lambda transcript_dir, budget, repo_cfg: ClaudeAgents(repo_cfg, transcript_dir, budget),
@@ -78,8 +78,8 @@ def build(cfg: Config, provider: TokenProvider) -> tuple[TrelloClient, Store, Sc
         alerter=alerter,
         heartbeat=heartbeat,
     )
-    watcher = PRWatcher(cfg, trello, store, _github_factory(provider), revise=pipeline.revise, alerter=alerter)
-    return trello, store, Scheduler(cfg, trello, store, pipeline, heartbeat, alerter=alerter, pr_watcher=watcher)
+    watcher = PRWatcher(cfg, tracker, store, _github_factory(provider), revise=pipeline.revise, alerter=alerter)
+    return tracker, store, Scheduler(cfg, tracker, store, pipeline, heartbeat, alerter=alerter, pr_watcher=watcher)
 
 
 def _targets(cfg: Config) -> list[tuple[str, str]]:
@@ -190,9 +190,9 @@ def _doctor_app_repo(provider: GitHubAppTokenProvider, label: str, repo_name: st
 def cmd_doctor(cfg: Config, provider: TokenProvider | None = None) -> int:
     ok = True
     provider = provider or provider_from_config(cfg)
-    trello = TrelloClient(cfg.trello_api_key, cfg.trello_token, cfg.trello_board_id)
+    tracker = make_tracker(cfg)
     try:
-        names = trello.list_ids(refresh=True)
+        names = tracker.list_ids(refresh=True)
         missing = [n for n in cfg.lists.all() if n not in names]
         print(f"Trello: board OK, lists = {sorted(names)}")
         if missing:
@@ -246,8 +246,8 @@ def cmd_doctor(cfg: Config, provider: TokenProvider | None = None) -> int:
 
 def setup_board(cfg: Config) -> tuple[list[str], list[str]]:
     """Create the missing Trello lists and repository labels; returns (lists, labels) created."""
-    trello = TrelloClient(cfg.trello_api_key, cfg.trello_token, cfg.trello_board_id)
-    return trello.ensure_lists(cfg.lists.all()), trello.ensure_labels(sorted(cfg.repo_labels))
+    tracker = make_tracker(cfg)
+    return tracker.ensure_lists(cfg.lists.all()), tracker.ensure_labels(sorted(cfg.repo_labels))
 
 
 def bootstrap(cfg: Config, label: str, repo: str, provider: TokenProvider | None = None) -> bool:
@@ -414,7 +414,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command in ("run", "run-once") and not _set_bot_author(cfg, provider):
         return 2
-    trello, store, scheduler = build(cfg, provider)
+    tracker, store, scheduler = build(cfg, provider)
     if args.command == "report":
         print(write_reports(store, cfg.reports_dir, datetime.now().date().isoformat(), runs_dir=cfg.runs_dir))
         return 0
