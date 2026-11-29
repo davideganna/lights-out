@@ -20,10 +20,9 @@ from ..agents.risk import find_risk_flags, format_risk_flags
 from ..core.config import Config
 from ..core.models import PRFeedback, Ticket
 from ..core.routing import Route, RoutingError, resolve
-from ..core.tracker import Tracker
+from ..core.tracker import Tracker, TrackerError
 from ..integrations.alerts import NullAlerter
 from ..integrations.github import GitHubClient, GitHubError, PRState
-from ..integrations.trello import TrelloError
 from ..reporting.report import write_reports
 from ..reporting.store import Run, Store
 from .health import AGENT_BEAT_S, Heartbeat
@@ -377,7 +376,7 @@ class Pipeline:
                 stage_name, detail = e.stage, e.detail
             else:
                 stage_name, detail = stage, ""
-                if not isinstance(e, (AgentError, WorkspaceError, GitHubError, TrelloError)):
+                if not isinstance(e, (AgentError, WorkspaceError, GitHubError, TrackerError)):
                     log.exception("[#%s] unexpected error during revision", run.card_short_id)
             msg = f"{e}" + (f"\n\n{detail}" if detail else "")
             self._revision_failed(run, pr, run_id, agents.spent_usd, stage_name, msg)
@@ -405,7 +404,7 @@ class Pipeline:
             self.tracker.comment(run.card_id, text)
             self._move(run.card_id, self.cfg.lists.pr_opened)
             self.github_factory(run.repo).comment_pr(pr.number, text)
-        except (TrelloError, GitHubError, httpx.HTTPError):
+        except (TrackerError, GitHubError, httpx.HTTPError):
             log.exception("[#%s] could not report the failed revision", run.card_short_id)
         self.store.finish(run_id, status="pr_open", pr_url=pr.url, error=msg[:4000], cost_usd=cost)
 

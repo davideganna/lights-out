@@ -385,7 +385,7 @@ def test_tracker_default_is_trello(env):
 
 
 def test_tracker_invalid_value_is_an_error(env):
-    env.setenv("TRACKER", "jira")
+    env.setenv("TRACKER", "asana")
     with pytest.raises(ConfigError, match="TRACKER"):
         load()
 
@@ -393,3 +393,61 @@ def test_tracker_invalid_value_is_an_error(env):
 def test_tracker_normalised_and_from_file(env, tmp_path):
     write(env, tmp_path, {"tracker": " Trello "})
     assert load().tracker == "trello"
+
+
+# --- TRACKER=jira ---------------------------------------------------------------------------------
+@pytest.fixture
+def jira_env(env):
+    for k in ("TRELLO_API_KEY", "TRELLO_TOKEN", "TRELLO_BOARD_ID"):
+        env.delenv(k)
+    env.setenv("TRACKER", "jira")
+    env.setenv("JIRA_BASE_URL", "https://acme.atlassian.net/")
+    env.setenv("JIRA_EMAIL", "bot@example.com")
+    env.setenv("JIRA_API_TOKEN", "jira-secret")
+    env.setenv("JIRA_PROJECT_KEY", "LO")
+    return env
+
+
+def test_jira_loads_without_trello_settings(jira_env):
+    cfg = load()
+    assert cfg.tracker == "jira"
+    assert cfg.jira_base_url == "https://acme.atlassian.net"  # trailing slash stripped
+    assert (cfg.jira_email, cfg.jira_project_key, cfg.jira_jql) == ("bot@example.com", "LO", "")
+    assert cfg.jira_api_token == "jira-secret" and "jira-secret" not in repr(cfg)
+    assert cfg.trello_board_id == ""
+
+
+@pytest.mark.parametrize("name", ["JIRA_BASE_URL", "JIRA_EMAIL", "JIRA_API_TOKEN", "JIRA_PROJECT_KEY"])
+def test_jira_missing_setting_is_named(jira_env, name):
+    jira_env.delenv(name)
+    with pytest.raises(ConfigError, match=name):
+        load()
+
+
+def test_jira_base_url_must_be_https(jira_env):
+    jira_env.setenv("JIRA_BASE_URL", "http://acme.atlassian.net")
+    with pytest.raises(ConfigError, match="https"):
+        load()
+
+
+def test_jira_settings_from_file_but_token_only_from_env(jira_env, tmp_path):
+    jira_env.delenv("JIRA_PROJECT_KEY")
+    write(jira_env, tmp_path, {"jira_project_key": "AB", "jira_jql": "issuetype = Task"})
+    cfg = load()
+    assert (cfg.jira_project_key, cfg.jira_jql) == ("AB", "issuetype = Task")
+    write(jira_env, tmp_path, {"jira_api_token": "x"})
+    with pytest.raises(ConfigError, match="JIRA_API_TOKEN"):
+        load()
+
+
+def test_jira_token_is_scrubbed_from_the_environment(jira_env):
+    import os
+
+    Config.from_env()
+    assert "JIRA_API_TOKEN" not in os.environ
+
+
+def test_trello_still_requires_its_settings(env):
+    env.delenv("TRELLO_TOKEN")
+    with pytest.raises(ConfigError, match="TRELLO_TOKEN"):
+        load()

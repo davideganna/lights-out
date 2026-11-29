@@ -51,7 +51,7 @@ class Ticket:
 
     @property
     def branch(self) -> str:
-        return f"agent/{self.short_id}-{self.slug}"
+        return f"agent/{self.short_id.lower()}-{self.slug}"
 
     def as_prompt(self) -> str:
         parts = [f"# Ticket #{self.short_id}: {self.title}", f"URL: {self.url}"]

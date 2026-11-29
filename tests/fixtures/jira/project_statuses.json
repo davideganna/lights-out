@@ -1,0 +1,32 @@
+[
+  {
+    "name": "Task",
+    "statuses": [
+      {
+        "id": "1",
+        "name": "Queued"
+      },
+      {
+        "id": "2",
+        "name": "In Progress"
+      },
+      {
+        "id": "3",
+        "name": "Done"
+      }
+    ]
+  },
+  {
+    "name": "Bug",
+    "statuses": [
+      {
+        "id": "1",
+        "name": "Queued"
+      },
+      {
+        "id": "4",
+        "name": "Needs Info"
+      }
+    ]
+  }
+]

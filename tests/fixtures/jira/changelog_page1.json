@@ -1,0 +1,34 @@
+{
+  "startAt": 0,
+  "maxResults": 2,
+  "total": 4,
+  "isLast": false,
+  "values": [
+    {
+      "created": "2026-11-01T10:00:00.000+0000",
+      "author": {
+        "accountId": "acc-alice",
+        "emailAddress": "alice@example.com"
+      },
+      "items": [
+        {
+          "field": "status",
+          "fromString": "To Do",
+          "toString": "Queued"
+        }
+      ]
+    },
+    {
+      "created": "2026-11-01T11:00:00.000+0000",
+      "author": {
+        "accountId": "acc-alice"
+      },
+      "items": [
+        {
+          "field": "assignee",
+          "toString": "Bob"
+        }
+      ]
+    }
+  ]
+}

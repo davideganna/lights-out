@@ -16,10 +16,11 @@ import httpx
 from .agents.agents import ClaudeAgents, check_claude
 from .core.config import Config, ConfigError, effective_settings, ignored_repo_overrides
 from .core.routing import Route
-from .core.tracker import Tracker, make_tracker
+from .core.tracker import Tracker, TrackerError, make_tracker
 from .integrations.alerts import Alerter
 from .integrations.github import GitHubClient, GitHubError
 from .integrations.github_auth import GitHubAppTokenProvider, TokenProvider, provider_from_config
+from .integrations.jira import JiraClient, JiraError
 from .orchestration.followup import PRWatcher
 from .orchestration.health import Heartbeat
 from .orchestration.pipeline import Pipeline
@@ -187,6 +188,22 @@ def _doctor_app_repo(provider: GitHubAppTokenProvider, label: str, repo_name: st
         return False
 
 
+def _doctor_jira_transitions(cfg: Config, tracker: Tracker) -> None:
+    """Information only: the statuses reachable from one issue in the ready status."""
+    try:
+        issues = tracker.cards_in(cfg.lists.ready)
+        if not issues:
+            print(f"  no issue in {cfg.lists.ready!r}: transitions not checked")
+            return
+        if not isinstance(tracker, JiraClient):
+            return
+        jira: JiraClient = tracker
+        reachable = jira.transitions(issues[0].id)
+        print(f"  transitions reachable from {issues[0].id} ({cfg.lists.ready}): {sorted(reachable)}")
+    except (TrackerError, httpx.HTTPError, KeyError) as e:
+        print(f"  transitions not checked: {e}")
+
+
 def cmd_doctor(cfg: Config, provider: TokenProvider | None = None) -> int:
     ok = True
     provider = provider or provider_from_config(cfg)
@@ -194,13 +211,20 @@ def cmd_doctor(cfg: Config, provider: TokenProvider | None = None) -> int:
     try:
         names = tracker.list_ids(refresh=True)
         missing = [n for n in cfg.lists.all() if n not in names]
-        print(f"Trello: board OK, lists = {sorted(names)}")
-        if missing:
-            ok = False
-            print(f"  missing lists {missing}: run `lights-out setup-board`")
+        if cfg.tracker == "jira":
+            print(f"Jira: auth OK as {tracker.me()}; project {cfg.jira_project_key} statuses = {sorted(names)}")
+            if missing:
+                ok = False
+                print(f"  missing statuses {missing}: add them to the project's workflow (see README, Using Jira)")
+            _doctor_jira_transitions(cfg, tracker)
+        else:
+            print(f"Trello: board OK, lists = {sorted(names)}")
+            if missing:
+                ok = False
+                print(f"  missing lists {missing}: run `lights-out setup-board`")
     except Exception as e:  # noqa: BLE001
         ok = False
-        print(f"Trello: FAILED: {e}")
+        print(f"{'Jira' if cfg.tracker == 'jira' else 'Trello'}: FAILED: {e}")
     app = provider if isinstance(provider, GitHubAppTokenProvider) else None
     if app is None:
         print("GitHub auth: personal token")
@@ -346,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("run", help="daemon: process cards as soon as they are queued, serve reports")
     sub.add_parser("run-once", help="process every Queued card now, then exit")
-    sub.add_parser("doctor", help="check Trello, GitHub (incl. branch protection) and Claude")
+    sub.add_parser("doctor", help="check the tracker (Trello or Jira), GitHub (incl. branch protection) and Claude")
     sub.add_parser("test-alert", help="send a test message to ALERT_WEBHOOK_URL")
     sub.add_parser("setup-board", help="create missing Trello lists and repository labels")
     boot = sub.add_parser("bootstrap", help="give an empty repository its first commit (CI, Makefile, CLAUDE.md)")
@@ -396,9 +420,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "test-alert":
         return cmd_test_alert(cfg)
     if args.command == "setup-board":
-        created, labels = setup_board(cfg)
+        try:
+            created, labels = setup_board(cfg)
+        except JiraError as e:
+            print(str(e), file=sys.stderr)
+            return 1
         print(f"Created lists: {created}" if created else "All lists already exist.")
-        print(f"Created labels: {labels}" if labels else "All repository labels already exist.")
+        if cfg.tracker == "jira":
+            print("Jira labels are free-form; nothing to create.")
+        else:
+            print(f"Created labels: {labels}" if labels else "All repository labels already exist.")
         return 0
     if args.command == "bootstrap":
         try:

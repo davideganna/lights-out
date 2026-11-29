@@ -37,6 +37,14 @@ def test_every_tracker_call_in_src_is_declared_on_the_protocol():
     assert called <= _members(), called - _members()
 
 
+def test_tracker_errors_share_a_base():
+    from lights_out.core.tracker import TrackerError
+    from lights_out.integrations.jira import JiraError
+    from lights_out.integrations.trello import TrelloError
+
+    assert issubclass(TrelloError, TrackerError) and issubclass(JiraError, TrackerError)
+
+
 def test_protocol_members_match_trello_client_signatures():
     for name in _members():
         impl = getattr(TrelloClient, name)
@@ -52,5 +60,5 @@ def test_make_tracker_default_is_trello():
 
 
 def test_make_tracker_unknown_value():
-    with pytest.raises(ConfigError, match="jira"):
-        make_tracker(_cfg(tracker="jira"))
+    with pytest.raises(ConfigError, match="asana"):
+        make_tracker(_cfg(tracker="asana"))

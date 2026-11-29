@@ -67,13 +67,13 @@ class Services:
 def _guard(fn: Callable[..., Any]) -> Callable[..., Any]:
     """Wrap a real service call so the errors it can raise become SetupError."""
     from .agents.agents import AgentError
+    from .core.tracker import TrackerError
     from .integrations.github import GitHubError
-    from .integrations.trello import TrelloError
     from .orchestration.workspace import WorkspaceError
 
     expected = (
         GitHubError,
-        TrelloError,
+        TrackerError,
         AgentError,
         WorkspaceError,
         httpx.HTTPError,

@@ -1,0 +1,18 @@
+{
+  "issues": [
+    {
+      "id": "1002",
+      "key": "LO-2",
+      "fields": {
+        "summary": "Second",
+        "labels": [
+          "app",
+          "bug"
+        ],
+        "status": {
+          "name": "Queued"
+        }
+      }
+    }
+  ]
+}

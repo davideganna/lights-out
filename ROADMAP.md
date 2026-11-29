@@ -68,6 +68,6 @@ The phases are in priority order. Each item is a candidate ticket.
 
 ## Phase 6: Breadth
 
-- [ ] Jira adapter (the tracker is already isolated in one module)
+- [x] Jira adapter (the tracker is already isolated in one module)
 - [ ] Parallel cards, each in its own container
 - [ ] More toolchains in the agent image, or a per-repository image

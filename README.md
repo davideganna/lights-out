@@ -1,7 +1,7 @@
 # lights-out
 
 **Develop your repository from Trello tickets.** lights-out is a self-hosted orchestrator you point at
-your own GitHub repository and Trello board (Jira is on the [roadmap](ROADMAP.md)). Write cards in
+your own GitHub repository and Trello board (or Jira Cloud project, see [Using Jira](#using-jira)). Write cards in
 *To Do*; **the moment you move one to *Queued***, lights-out picks it up (it checks the column every
 15 seconds) and Claude agents carry it through to a merged pull request. Cards are handled one at a
 time, top first. For each card:
@@ -209,6 +209,41 @@ Instead of `init`, do it by hand:
    and a `CLAUDE.md` with conventions): `docker compose run --rm lights-out bootstrap <label>`
 5. Start it: `docker compose up -d`. From then on, moving a card to **Queued** starts the agent.
    (`docker compose run --rm lights-out run-once` processes what's queued now and exits.)
+
+## Using Jira
+
+lights-out can use a Jira **Cloud** project instead of a Trello board (REST API v3; Jira Server and
+Data Center are not supported). One Jira project per instance: the stage "columns" are Jira **status
+names**, and `lists:` / the `LIST_*` settings map the stages to them (for example `ready: Queued`).
+Repository routing uses Jira labels exactly like Trello labels (`REPO_LABELS`).
+
+| Setting | Meaning |
+|---|---|
+| `TRACKER=jira` | use Jira; the `TRELLO_*` settings are then not needed |
+| `JIRA_BASE_URL` | e.g. `https://acme.atlassian.net` (must be https) |
+| `JIRA_EMAIL` | email of the Atlassian account lights-out acts as |
+| `JIRA_API_TOKEN` | API token of that account, from <https://id.atlassian.com/manage-profile/security/api-tokens> (secret, `.env` only) |
+| `JIRA_PROJECT_KEY` | e.g. `LO` |
+| `JIRA_JQL` | optional extra JQL, ANDed to every search (e.g. `issuetype = Task`) |
+
+Issues are searched with `project = KEY AND status = "<status>" [AND (JIRA_JQL)] ORDER BY Rank ASC`,
+so the top issue of the ready status is handled first. Branches use the lower-cased key
+(`agent/lo-12-add-filter`).
+
+**Suggested workflow.** Statuses: Queued → Triaged → In Progress → Verifying → Reviewing → PR Opened →
+Done, plus Needs Info and Failed. Allow transitions from any status ("All" transitions) because the
+pipeline moves issues backwards and sideways. `lights-out setup-board` checks that the project's
+workflow has every configured status and lists the missing ones, but it **cannot create statuses**:
+add them in Jira (Project settings → Workflows). `lights-out doctor` shows the authenticated
+account, the statuses found or missing, and the transitions reachable from an issue in the ready status.
+
+**Permissions** the account needs in the project: Browse projects, Edit issues, Transition issues and
+Add comments.
+
+**`ALLOWED_MEMBERS`** is compared with the account's email address when Jira returns it (it depends on
+the user's profile visibility settings), otherwise with the account id. To find an account id, open the
+user's profile in Jira: it is the last part of the URL (`/jira/people/<account id>`), or call
+`GET /rest/api/3/myself` with the token.
 
 ## Using a GitHub App
 
