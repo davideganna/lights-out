@@ -13,6 +13,15 @@ All notable changes to lights-out are documented here. The format follows
   self-contained page with no network assets.
 
 ### Added
+- Releases: pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. It checks the tag against the version in
+  `pyproject.toml`, runs `make check`, pushes an amd64 and arm64 image to `ghcr.io/<owner>/lights-out` tagged
+  `<version>`, `<major>.<minor>` and `latest`, and creates a GitHub Release with that version's CHANGELOG section
+  (`scripts/changelog_section.py`). Also `lights-out --version`, an `image:` line in `docker-compose.yml`
+  (`docker compose pull` uses the published image) and `RELEASING.md`.
+- `lights-out init [--out DIR] [--force]`: interactive setup. It checks the Trello, GitHub and Claude credentials as
+  they are entered, lets you pick the board and repositories, writes `.env` (mode 600) and `lights-out.yaml`, and
+  offers to create the board columns and labels and to bootstrap empty repositories. `docker-compose.yml` no longer
+  requires `.env` to exist (Compose 2.24+).
 - Per-repository settings: a `repos:` entry in `lights-out.yaml` can be a mapping with `repo:` plus overrides of
   `base_branch`, `check_command`, `check_timeout_s`, `ci_timeout_s`, `human_review_paths`,
   `max_auto_merge_lines`, `max_ticket_usd` and `merge_without_ci`. Other keys are a config error. The pipeline,
@@ -29,6 +38,12 @@ All notable changes to lights-out are documented here. The format follows
   current one on every API request and every git command, and commits as `<slug>[bot]` unless `GIT_AUTHOR_*` is
   set. `doctor` shows the auth mode, the App slug and whether it is installed on each repository. Setting only
   one App variable, or the App together with `GITHUB_TOKEN`, is a config error.
+- Evaluation: `lights-out eval-report RESULTS [RESULTS ...] [--baseline BASELINE] [--markdown OUT.md]` turns
+  `results.json` files into metrics (success rate overall and per category, implementation success, false needs_info
+  and false proceed rates, cost, time, fix and review rounds, per-task pass rates with `--repeat`), compares them
+  with a baseline and exits 1 on a regression (success rate down or false proceed rate up by more than 10 points).
+  `results.json` now starts with a `settings` block (models, efforts, lights-out commit, repeat, max USD) and
+  `lights-out eval` prints the summary and writes `report.md` next to it.
 - Config file: an optional `lights-out.yaml` (path in `LIGHTS_OUT_CONFIG`) holds every non-secret setting, with
   `lists:` for the Trello column names and `repos:` for the label → repository mapping. An environment variable
   wins over the file, and the file over the built-in default, so `.env`-only setups work unchanged. Secrets in

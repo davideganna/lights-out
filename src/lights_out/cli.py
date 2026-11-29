@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import importlib.metadata
 import logging
 import os
 import sys
@@ -173,9 +174,9 @@ def _doctor_app_repo(provider: GitHubAppTokenProvider, label: str, repo_name: st
             print(f"GitHub [{label}]: {repo_name} App not installed")
             return False
         github = GitHubClient(lambda: provider.token_for(repo_name), repo_name)
-        repo = github._req("GET", f"/repos/{repo_name}")
+        full_name, _push, default_branch = github.repo_access()
         can_push = provider.permissions(repo_name).get("contents") == "write"
-        print(f"GitHub [{label}]: {repo['full_name']} (push={can_push}, default={repo['default_branch']})")
+        print(f"GitHub [{label}]: {full_name} (push={can_push}, default={default_branch})")
         ok = True
         if not can_push:
             ok = False
@@ -216,10 +217,9 @@ def cmd_doctor(cfg: Config, provider: TokenProvider | None = None) -> int:
             continue
         github = _github_factory(provider)(repo_name)
         try:
-            repo = github._req("GET", f"/repos/{repo_name}")
-            perms = repo.get("permissions", {})
-            print(f"GitHub [{label}]: {repo['full_name']} (push={perms.get('push')}, default={repo['default_branch']})")
-            if not perms.get("push"):
+            full_name, push, default_branch = github.repo_access()
+            print(f"GitHub [{label}]: {full_name} (push={push}, default={default_branch})")
+            if not push:
                 ok = False
                 print("  token cannot push to this repository")
             ok = _doctor_branch_protection(github, cfg.for_repo(repo_name).base_branch) and ok
@@ -242,6 +242,26 @@ def cmd_doctor(cfg: Config, provider: TokenProvider | None = None) -> int:
         print(f"Claude: FAILED: {e}")
     print("OK" if ok else "Problems found")
     return 0 if ok else 1
+
+
+def setup_board(cfg: Config) -> tuple[list[str], list[str]]:
+    """Create the missing Trello lists and repository labels; returns (lists, labels) created."""
+    trello = TrelloClient(cfg.trello_api_key, cfg.trello_token, cfg.trello_board_id)
+    return trello.ensure_lists(cfg.lists.all()), trello.ensure_labels(sorted(cfg.repo_labels))
+
+
+def bootstrap(cfg: Config, label: str, repo: str, provider: TokenProvider | None = None) -> bool:
+    """Give an empty repository its first commit; False if it already has commits."""
+    if provider is None:
+        provider = provider_from_config(cfg)
+        apply_bot_author(cfg, provider)
+    return bootstrap_repository(_workspace(cfg, "_bootstrap", Route(label=label, repo=repo), provider))
+
+
+def cmd_init(args: argparse.Namespace) -> int:
+    from .setup_wizard import default_services, run_wizard
+
+    return run_wizard(Path(args.out), args.force, services=default_services(setup_board, bootstrap))
 
 
 def cmd_test_alert(cfg: Config, alerter: Alerter | None = None) -> int:
@@ -281,8 +301,26 @@ def cmd_eval(args: argparse.Namespace) -> int:
         print(f"Configuration error: {e}", file=sys.stderr)
         return 2
     asyncio.run(run_eval(tasks, cfg, sample_repo, repeat=args.repeat, max_usd=args.max_usd))
+    from .eval.report import write_report
+
     print(f"Results: {cfg.data_dir / 'results.json'}")
+    write_report([cfg.data_dir / "results.json"], markdown_path=cfg.data_dir / "report.md")
+    print(f"Report: {cfg.data_dir / 'report.md'}")
     return 0
+
+
+def cmd_eval_report(args: argparse.Namespace) -> int:
+    from .eval.report import ReportError, write_report
+
+    try:
+        return write_report(
+            [Path(p) for p in args.results],
+            Path(args.baseline) if args.baseline else None,
+            Path(args.markdown) if args.markdown else None,
+        )
+    except ReportError as e:
+        print(f"Report error: {e}", file=sys.stderr)
+        return 2
 
 
 def cmd_config() -> int:
@@ -304,6 +342,7 @@ def cmd_config() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="lights-out")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {importlib.metadata.version('lights-out')}")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("run", help="daemon: process cards as soon as they are queued, serve reports")
     sub.add_parser("run-once", help="process every Queued card now, then exit")
@@ -317,6 +356,13 @@ def main(argv: list[str] | None = None) -> int:
     ev.add_argument("--repeat", type=int, default=1, help="runs per task (default 1)")
     ev.add_argument("--out", default="", help="output directory (default eval-results/<UTC timestamp>)")
     ev.add_argument("--max-usd", type=float, default=30.0, help="stop before a task once this much is spent")
+    er = sub.add_parser("eval-report", help="metrics from eval results, optionally compared with a baseline")
+    er.add_argument("results", nargs="+", help="results.json file(s) or folder(s) containing one")
+    er.add_argument("--baseline", default="", help="results.json (or folder) to compare with; exit 1 on a regression")
+    er.add_argument("--markdown", default="", help="write a Markdown report to this file")
+    init = sub.add_parser("init", help="interactive setup: check credentials, write .env and lights-out.yaml")
+    init.add_argument("--out", default=".", help="directory for .env and lights-out.yaml (default: current)")
+    init.add_argument("--force", action="store_true", help="overwrite existing files")
     sub.add_parser("config", help="print the effective configuration and where each value comes from")
     sub.add_parser("report", help="regenerate today's HTML report")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -328,6 +374,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.getLogger("httpx").setLevel(logging.WARNING)
     if args.command == "eval":  # needs no Trello or GitHub configuration
         return cmd_eval(args)
+    if args.command == "eval-report":
+        return cmd_eval_report(args)
+    if args.command == "init":  # runs before any configuration exists
+        return cmd_init(args)
     if args.command == "config":  # needs no credentials
         return cmd_config()
     try:
@@ -346,10 +396,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "test-alert":
         return cmd_test_alert(cfg)
     if args.command == "setup-board":
-        trello = TrelloClient(cfg.trello_api_key, cfg.trello_token, cfg.trello_board_id)
-        created = trello.ensure_lists(cfg.lists.all())
+        created, labels = setup_board(cfg)
         print(f"Created lists: {created}" if created else "All lists already exist.")
-        labels = trello.ensure_labels(sorted(cfg.repo_labels))
         print(f"Created labels: {labels}" if labels else "All repository labels already exist.")
         return 0
     if args.command == "bootstrap":
@@ -360,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         if not _set_bot_author(cfg, provider):
             return 2
-        done = bootstrap_repository(_workspace(cfg, "_bootstrap", route, provider))
+        done = bootstrap(cfg, route.label, route.repo, provider)
         print("Pushed the initial commit." if done else "Repository already has commits; nothing to do.")
         return 0
 

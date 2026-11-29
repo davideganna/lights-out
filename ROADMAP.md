@@ -50,7 +50,7 @@ The phases are in priority order. Each item is a candidate ticket.
 ## Phase 4: Measure it (evaluation suite)
 
 - [ ] 20–30 realistic tickets on a sample repository, each with hidden acceptance tests
-- [ ] Metrics: success rate, cost and time per ticket, false "needs info", false "proceed"
+- [x] Metrics: success rate, cost and time per ticket, false "needs info", false "proceed"
 - [x] Run the suite in CI for prompt, model and effort changes; publish results in the README
 
 ## Phase 5: Packaging for other teams
@@ -58,8 +58,10 @@ The phases are in priority order. Each item is a candidate ticket.
 - [x] GitHub App instead of a personal token: separate bot identity, scoped permissions, installable
 - [x] One config file (`lights-out.yaml`): board, column mapping, label → repository mapping, policies,
       budgets, check command
-- [ ] Pre-built image on GHCR and tagged releases
+- [x] Pre-built image on GHCR and tagged releases
 - [ ] `lights-out init`: interactive setup that checks credentials, creates board columns and
+- [ ] Pre-built image on GHCR and tagged releases
+- [x] `lights-out init`: interactive setup that checks credentials, creates board columns and
       bootstraps the target repository
 - [ ] Hosted mode: Trello/Jira webhooks instead of polling, plus a deployment recipe for a small VPS
 - [ ] Documentation site: quick start, configuration reference, security model, writing good cards
