@@ -155,6 +155,24 @@ in `REPO_LABELS` and `DEFAULT_REPO`:
 
 ## Setup
 
+Quick start (needs Docker Compose 2.24 or newer):
+
+1. `docker compose build`
+2. `docker compose run --rm -it -v "$PWD:/out" lights-out init --out /out` walks you through the setup. It asks for
+   your Trello key and token and picks the board, asks for a GitHub token and the repositories (with a Trello
+   label each), asks for the Claude credential, and checks each one right away. It then writes `.env` (mode 600,
+   the secrets) and `lights-out.yaml` (everything else), and offers to create the board columns and labels and to
+   bootstrap empty repositories. It refuses to overwrite existing files unless you pass `--force`, and Ctrl-C
+   before the end writes nothing.
+3. In `docker-compose.yml`, uncomment the `./lights-out.yaml:/app/lights-out.yaml:ro` line.
+4. `docker compose run --rm lights-out doctor`
+5. `docker compose up -d`. From then on, moving a card to **Queued** starts the agent.
+   (`docker compose run --rm lights-out run-once` processes what's queued now and exits.)
+
+### Manual setup
+
+Instead of `init`, do it by hand:
+
 1. Credentials: copy `.env.example` to `.env` and fill it in. Other settings can go in `.env` or in
    [`lights-out.yaml`](#configuration-file).
    - `ANTHROPIC_API_KEY`, or `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`.
@@ -177,7 +195,10 @@ in `REPO_LABELS` and `DEFAULT_REPO`:
      failure logs can be sent to the coder (without it only check summaries are available), and
      *Administration* set to read so `doctor` can verify branch protection (without it, `doctor` only warns).
    - `TRELLO_BOARD_ID`: the board whose *Queued* column drives the work.
-2. Build and check: `docker compose build && docker compose run --rm lights-out doctor`
+2. Get the image and check: `docker compose pull && docker compose run --rm lights-out doctor`
+   - `docker compose pull` uses the published image `ghcr.io/davideganna/lights-out:latest` (no local build).
+   - `docker compose build` builds from your checkout instead, for local changes or unreleased code.
+   - To pin a release, change the `:latest` tag in `docker-compose.yml` to a version such as `:0.2.0`.
    (`doctor` also checks the Claude credentials with a tiny real request, well under one cent)
    If you set `ALERT_WEBHOOK_URL`, send a test message with `docker compose run --rm lights-out test-alert`.
 3. Create any missing board columns and repository labels: `docker compose run --rm lights-out setup-board`
@@ -279,6 +300,7 @@ them (`doctor` checks this).
 | Module (in `src/lights_out/`) | Role |
 |---|---|
 | `cli.py` | command-line entry point |
+| `setup_wizard.py` | `lights-out init`: interactive setup (checks credentials, writes `.env` and `lights-out.yaml`) |
 | `core/config.py` | env-based configuration, secret scrubbing |
 | `core/models.py` | ticket and comment data models |
 | `integrations/trello.py` | board adapter (cards, comments, moves) |
@@ -332,6 +354,9 @@ Published results: [`eval/RESULTS.md`](eval/RESULTS.md).
 `make check` runs ruff and the test suite (it creates a local `.venv`). Without a local Python:
 `docker build -f docker/Dockerfile.test -t lights-out-test . && docker run --rm lights-out-test`.
 CI runs `make check` and builds the Docker image on every push and pull request.
+
+Releases are described in [RELEASING.md](RELEASING.md): pushing a tag `vX.Y.Z` triggers
+`.github/workflows/release.yml`, which publishes the image and a GitHub Release.
 
 See [ROADMAP.md](ROADMAP.md) for what's next and [CHANGELOG.md](CHANGELOG.md) for what changed.
 
