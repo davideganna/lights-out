@@ -7,6 +7,8 @@ All notable changes to lights-out are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Deployment recipe for a small VPS (`deploy/`): Compose with the GHCR image and Caddy (automatic HTTPS, only
+  `/webhooks/*` public, dashboard on localhost), plus a step-by-step guide.
 - GitHub webhooks (hosted mode): `POST /webhooks/github`, HMAC-verified with `GITHUB_WEBHOOK_SECRET`, wakes
   the PR watcher on PR comments, reviews and closes and ends the CI wait early on a completed check suite.
 - Trello webhooks (hosted mode): optional listener on `WEBHOOK_PORT` serving only `/webhooks/trello`
