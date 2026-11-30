@@ -92,6 +92,8 @@ agent_user: ''
 git_author_name: lights-out
 git_author_email: lights-out@users.noreply.github.com
 report_port: 8080
+webhook_port: 0
+public_url: ''
 
 # --- Alerts (the webhook URL is a secret and stays in .env)
 alert_events:

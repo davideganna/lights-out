@@ -14,6 +14,7 @@ services:
       # - ./lights-out.yaml:/app/lights-out.yaml:ro
     ports:
       - "127.0.0.1:8080:8080"   # morning report: http://localhost:8080/
+      # - "8081:8081"   # webhooks (WEBHOOK_PORT); put a TLS reverse proxy in front
     restart: unless-stopped
     stop_grace_period: 30s  # time for the shutdown cleanup (Trello calls) before SIGKILL
 

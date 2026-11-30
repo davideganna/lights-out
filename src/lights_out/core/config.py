@@ -24,6 +24,7 @@ _ORCHESTRATOR_SECRETS = (
     "TRELLO_TOKEN",
     "JIRA_API_TOKEN",
     "ALERT_WEBHOOK_URL",
+    "TRELLO_API_SECRET",
 )
 
 # Kinds of alert lights-out can send (ALERT_EVENTS picks a subset).
@@ -225,6 +226,11 @@ class Config:
     git_author_configured: bool = False
     report_port: int = 8080
 
+    # Webhook listener (hosted mode): 0 = off. PUBLIC_URL is the externally reachable base URL.
+    webhook_port: int = 0
+    public_url: str = ""
+    trello_api_secret: str = field(default="", repr=False)
+
     # Alerts: POST {"text": ...} to this URL (secret; empty = off) for the listed events
     alert_webhook_url: str = field(default="", repr=False)
     alert_events: list[str] = field(default_factory=lambda: list(ALERT_EVENT_NAMES))
@@ -252,6 +258,10 @@ class Config:
     @property
     def db_path(self) -> Path:
         return self.data_dir / "state.db"
+
+    @property
+    def webhook_callback_url(self) -> str:
+        return f"{self.public_url}/webhooks/trello"
 
     def run_settings(self) -> dict[str, str]:
         """Model and effort per role, as recorded with each run."""
@@ -328,6 +338,7 @@ class Config:
             repo_overrides=overrides,
             lists=Lists(**{n: values[f"lists.{n}"] for n in Lists().__dict__}),
             alert_webhook_url=_get("ALERT_WEBHOOK_URL").strip(),
+            trello_api_secret=_get("TRELLO_API_SECRET").strip(),
             github_app_id=app_id,
             github_app_private_key_file=key_file,
             **simple,
@@ -344,6 +355,18 @@ class Config:
             )
         if cfg.default_repo and "/" not in cfg.default_repo:
             raise ConfigError("DEFAULT_REPO must look like 'owner/name'")
+        if cfg.webhook_port:
+            cfg.public_url = cfg.public_url.strip().rstrip("/")
+            if not cfg.public_url:
+                raise ConfigError("PUBLIC_URL is required when WEBHOOK_PORT is set")
+            if not cfg.public_url.startswith(("http://", "https://")):
+                raise ConfigError(f"PUBLIC_URL must start with http:// or https://, got {cfg.public_url!r}")
+            if cfg.webhook_port == cfg.report_port:
+                raise ConfigError("WEBHOOK_PORT must differ from REPORT_PORT")
+            if cfg.tracker == "jira":
+                raise ConfigError("WEBHOOK_PORT: webhooks support Trello only for now")
+            if not cfg.trello_api_secret:
+                raise ConfigError("TRELLO_API_SECRET is required when WEBHOOK_PORT is set")
         if scrub_secrets:
             for name in _ORCHESTRATOR_SECRETS:
                 os.environ.pop(name, None)
@@ -363,6 +386,7 @@ FILE_SECRET_KEYS = (
     "trello_token",
     "jira_api_token",
     "alert_webhook_url",
+    "trello_api_secret",
     "claude_code_oauth_token",
     "anthropic_api_key",
 )
@@ -407,6 +431,8 @@ _SETTINGS: tuple[tuple[str, object, str], ...] = (
     ("git_author_name", "lights-out", "str"),
     ("git_author_email", "lights-out@users.noreply.github.com", "str"),
     ("report_port", 8080, "int"),
+    ("webhook_port", 0, "port"),
+    ("public_url", "", "str"),
     ("alert_events", list(ALERT_EVENT_NAMES), "events"),
 )
 
@@ -418,6 +444,7 @@ _DISPLAY_SECRETS = (
     "TRELLO_TOKEN",
     "JIRA_API_TOKEN",
     "ALERT_WEBHOOK_URL",
+    "TRELLO_API_SECRET",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_API_KEY",
 )
@@ -462,6 +489,12 @@ def load_config_file(env: Mapping[str, str]) -> tuple[dict, Path | None]:
     return data, path
 
 
+def _check_port(name: str, value: int) -> int:
+    if not 0 <= value <= 65535:
+        raise ConfigError(f"{name} must be between 0 and 65535, got {value}")
+    return value
+
+
 def _bad_type(key: str, path: Path | None, expected: str, value: object) -> ConfigError:
     return ConfigError(f"{key} in {path} must be {expected}, got {value!r}")
 
@@ -482,6 +515,10 @@ def _from_file(key: str, kind: str, value: object, path: Path | None) -> object:
         if not isinstance(value, int) or isinstance(value, bool):
             raise _bad_type(key, path, "an integer", value)
         return value
+    if kind == "port":
+        if not isinstance(value, int) or isinstance(value, bool):
+            raise _bad_type(key, path, "an integer", value)
+        return _check_port(key.upper(), value)
     if kind == "float":
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             raise _bad_type(key, path, "a number", value)
@@ -570,6 +607,8 @@ def _from_env(name: str, kind: str, raw: str) -> object:
         return _check_effort(name, raw.strip())
     if kind == "int":
         return int(raw)
+    if kind == "port":
+        return _check_port(name, int(raw) if raw.strip() else 0)
     if kind == "float":
         return float(raw)
     if kind == "bool":

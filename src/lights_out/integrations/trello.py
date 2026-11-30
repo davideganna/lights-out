@@ -34,6 +34,7 @@ def queuing_member(actions: list[dict], list_id: str, ignore: str | None = None)
 class TrelloClient:
     def __init__(self, api_key: str, token: str, board_id: str, *, http: httpx.Client | None = None):
         self.board_id = board_id
+        self._token = token
         # Credentials go in the Authorization header so they never show up in logged URLs.
         self._http = http or httpx.Client(
             base_url=API,
@@ -46,8 +47,30 @@ class TrelloClient:
     def _req(self, method: str, path: str, **kw):
         r = self._http.request(method, path, **kw)
         if r.status_code >= 400:
-            raise TrelloError(f"Trello {method} {path} -> {r.status_code}: {r.text[:300]}")
+            msg = f"Trello {method} {path} -> {r.status_code}: {r.text[:300]}"
+            raise TrelloError(msg.replace(self._token, "***") if self._token else msg)
         return r.json() if r.content else None
+
+    # --- webhooks (Trello only, not part of the Tracker protocol) ---------
+    def webhooks(self) -> list[dict]:
+        return self._req("GET", f"/tokens/{self._token}/webhooks") or []
+
+    def create_webhook(self, callback_url: str, id_model: str, description: str = "lights-out") -> dict:
+        return self._req(
+            "POST",
+            "/webhooks",
+            params={"callbackURL": callback_url, "idModel": id_model, "description": description},
+        )
+
+    def update_webhook(self, webhook_id: str, callback_url: str, id_model: str) -> dict:
+        return self._req(
+            "PUT",
+            f"/webhooks/{webhook_id}",
+            params={"callbackURL": callback_url, "idModel": id_model, "active": "true"},
+        )
+
+    def delete_webhook(self, webhook_id: str) -> None:
+        self._req("DELETE", f"/webhooks/{webhook_id}")
 
     # --- lists -----------------------------------------------------------
     def list_ids(self, refresh: bool = False) -> dict[str, str]:

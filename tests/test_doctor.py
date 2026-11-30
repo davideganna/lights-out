@@ -11,6 +11,7 @@ from lights_out.agents.agents import AgentError, check_claude
 from lights_out.core.config import Config
 from lights_out.integrations.github import BranchProtection, GitHubError
 from lights_out.integrations.github_auth import GitHubAppTokenProvider, StaticTokenProvider
+from lights_out.integrations.trello import TrelloError
 
 
 @pytest.fixture
@@ -452,3 +453,44 @@ def test_setup_board_jira_ok_prints_free_form_labels(monkeypatch, cfg, capsys):
     assert cli.main(["setup-board"]) == 0
     out = capsys.readouterr().out
     assert "All lists already exist." in out and "Jira labels are free-form; nothing to create." in out
+
+
+# --- webhooks ------------------------------------------------------------------------------------
+
+
+class FakeHooks:
+    def __init__(self, hooks=None, error=None):
+        self.hooks, self.error = hooks or [], error
+
+    def webhooks(self):
+        if self.error:
+            raise self.error
+        return self.hooks
+
+
+def _wh_cfg(cfg):
+    cfg.webhook_port = 8081
+    cfg.public_url = "https://lo.example.com"
+    cfg.trello_api_secret = "s"
+    return cfg
+
+
+def test_doctor_webhooks_off_by_default(monkeypatch, cfg, capsys):
+    monkeypatch.setattr(cli, "check_claude", lambda c: "m")
+    assert cli.cmd_doctor(cfg) == 0
+    assert "Webhooks: off (polling every 15s)" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "client, expected, code",
+    [
+        (FakeHooks([{"callbackURL": "https://lo.example.com/webhooks/trello", "active": True}]), "Webhooks: OK", 0),
+        (FakeHooks([]), "MISSING", 1),
+        (FakeHooks([{"callbackURL": "https://lo.example.com/webhooks/trello", "active": False}]), "INACTIVE", 1),
+        (FakeHooks(error=TrelloError("down")), "FAILED", 1),
+    ],
+)
+def test_doctor_webhooks(monkeypatch, cfg, capsys, client, expected, code):
+    monkeypatch.setattr(cli, "check_claude", lambda c: "m")
+    assert cli.cmd_doctor(_wh_cfg(cfg), webhook_client=client) == code
+    assert expected in capsys.readouterr().out

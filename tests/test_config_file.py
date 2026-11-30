@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import fields
 from pathlib import Path
 
@@ -25,6 +26,7 @@ SETTING_VARS = [
     "TRELLO_BOARD_ID", "REPO_LABELS", "ALLOWED_MEMBERS", "DEFAULT_REPO", "MAX_DAY_USD", "MAX_FIX_ATTEMPTS",
     "CHECK_COMMAND", "MERGE_WITHOUT_CI", "HUMAN_REVIEW_PATHS", "ALERT_EVENTS", "PLANNER_EFFORT", "CODER_EFFORT",
     "BASE_BRANCH", "GITHUB_REPO", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ALERT_WEBHOOK_URL",
+    "WEBHOOK_PORT", "PUBLIC_URL", "TRELLO_API_SECRET",
     *[f"LIST_{n.upper()}" for n in Lists().__dict__],
 ]  # fmt: skip
 
@@ -451,3 +453,98 @@ def test_trello_still_requires_its_settings(env):
     env.delenv("TRELLO_TOKEN")
     with pytest.raises(ConfigError, match="TRELLO_TOKEN"):
         load()
+
+
+# --- Webhook settings ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def wh_env(env):
+    env.setenv("WEBHOOK_PORT", "8081")
+    env.setenv("PUBLIC_URL", "https://lo.example.com/")
+    env.setenv("TRELLO_API_SECRET", "s3cret")
+    return env
+
+
+def test_webhooks_off_by_default(env):
+    cfg = load()
+    assert cfg.webhook_port == 0 and cfg.public_url == ""
+
+
+def test_empty_webhook_port_is_off(env):
+    env.setenv("WEBHOOK_PORT", "  ")
+    assert load().webhook_port == 0
+
+
+def test_webhook_settings_valid(wh_env):
+    cfg = load()
+    assert cfg.webhook_port == 8081
+    assert cfg.public_url == "https://lo.example.com"
+    assert cfg.webhook_callback_url == "https://lo.example.com/webhooks/trello"
+    assert "s3cret" not in repr(cfg)
+
+
+def test_webhook_port_requires_public_url(wh_env):
+    wh_env.setenv("PUBLIC_URL", "")
+    with pytest.raises(ConfigError, match="PUBLIC_URL"):
+        load()
+
+
+def test_webhook_port_requires_secret(wh_env):
+    wh_env.delenv("TRELLO_API_SECRET")
+    with pytest.raises(ConfigError, match="TRELLO_API_SECRET"):
+        load()
+
+
+def test_public_url_needs_scheme(wh_env):
+    wh_env.setenv("PUBLIC_URL", "lo.example.com")
+    with pytest.raises(ConfigError, match="http"):
+        load()
+
+
+def test_webhook_port_must_differ_from_report_port(wh_env):
+    wh_env.setenv("REPORT_PORT", "8081")
+    with pytest.raises(ConfigError, match="REPORT_PORT"):
+        load()
+
+
+def test_webhooks_reject_jira(wh_env):
+    wh_env.setenv("TRACKER", "jira")
+    wh_env.setenv("JIRA_API_TOKEN", "x")
+    wh_env.setenv("JIRA_BASE_URL", "https://x.atlassian.net")
+    wh_env.setenv("JIRA_EMAIL", "a@b.c")
+    wh_env.setenv("JIRA_PROJECT_KEY", "P")
+    with pytest.raises(ConfigError, match="Trello only"):
+        load()
+
+
+@pytest.mark.parametrize("value", ["70000", "-1"])
+def test_webhook_port_out_of_range(env, value):
+    env.setenv("WEBHOOK_PORT", value)
+    with pytest.raises(ConfigError, match="WEBHOOK_PORT"):
+        load()
+
+
+def test_webhook_port_from_file_must_be_int(env, tmp_path):
+    write(env, tmp_path, {"webhook_port": "8081"})
+    with pytest.raises(ConfigError, match="webhook_port"):
+        load()
+    write(env, tmp_path, {"webhook_port": 99999})
+    with pytest.raises(ConfigError, match="WEBHOOK_PORT"):
+        load()
+
+
+def test_trello_api_secret_scrubbed_and_hidden(wh_env):
+    import os
+
+    Config.from_env()
+    assert "TRELLO_API_SECRET" not in os.environ
+
+
+def test_trello_api_secret_display(env):
+    env.setenv("TRELLO_API_SECRET", "s3cret")
+    shown = {k: v for k, v, _ in effective_settings(os.environ)}
+    assert shown["trello_api_secret"] == "set"
+    env.delenv("TRELLO_API_SECRET")
+    shown = {k: v for k, v, _ in effective_settings(os.environ)}
+    assert shown["trello_api_secret"] == "not set"
