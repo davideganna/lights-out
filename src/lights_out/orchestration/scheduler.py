@@ -1,8 +1,10 @@
 """Queue watcher: as soon as a card lands in the Queued column, process it.
 
-Trello webhooks need a public HTTPS endpoint, so instead the watcher polls the
-Queued column every POLL_SECONDS (default 15 s): one cheap API call per poll,
-nothing exposed to the internet. Cards are processed one at a time, top first.
+By default the watcher polls the Queued column every POLL_SECONDS (default 15 s):
+one cheap API call per poll, nothing exposed to the internet. Optionally (hosted
+mode) the webhook listener calls `Scheduler.wake()` so a board change is seen
+immediately; polling stays as the fallback. Cards are processed one at a time,
+top first.
 """
 
 from __future__ import annotations
@@ -57,6 +59,8 @@ class Scheduler:
         self.pipeline = pipeline
         self.heartbeat = heartbeat if heartbeat is not None else Heartbeat()
         self.stop = threading.Event()  # set by run_until_signal: finish the current card, take no more
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._wake: asyncio.Event | None = None
         self._skipped: set[str] = set()  # cards already reported as over the attempt limit
 
     def recover(self) -> None:
@@ -156,7 +160,27 @@ class Scheduler:
             pass
         write_reports(self.store, self.cfg.reports_dir, today(), runs_dir=self.cfg.runs_dir)
 
+    def wake(self) -> None:
+        """End the idle wait now. Safe to call from any thread; does nothing before run_forever."""
+        loop, event = self._loop, self._wake
+        if loop is None or event is None:
+            return
+        try:
+            loop.call_soon_threadsafe(event.set)
+        except RuntimeError:  # loop already closed
+            pass
+
+    async def _idle(self) -> None:
+        assert self._wake is not None
+        try:
+            await asyncio.wait_for(self._wake.wait(), timeout=self.cfg.poll_seconds)
+        except TimeoutError:
+            pass
+        self._wake.clear()
+
     async def run_forever(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._wake = asyncio.Event()
         self.recover()
         await self._startup_pr_check()
         write_reports(self.store, self.cfg.reports_dir, today(), runs_dir=self.cfg.runs_dir)
@@ -182,7 +206,7 @@ class Scheduler:
                     except Exception:  # noqa: BLE001 - a follow-up problem must not stop the queue watcher
                         log.exception("PR follow-up error")
                 if not worked and not self.stop.is_set():  # after a card, check the queue again straight away
-                    await asyncio.sleep(self.cfg.poll_seconds)
+                    await self._idle()
         finally:
             if self.stop.is_set():
                 self.alerter.send("lifecycle", "lights-out: service stopping (shutdown requested).")

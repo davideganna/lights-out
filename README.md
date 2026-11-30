@@ -299,7 +299,7 @@ path is fine; a missing file at an explicit `LIGHTS_OUT_CONFIG` is a config erro
 - `allowed_members`, `human_review_paths` and `alert_events` are YAML lists.
 - **Precedence:** an environment variable, if set (even empty), wins over the file, and the file wins over
   the built-in default. Existing `.env`-only setups keep working unchanged.
-- **Secrets never go in the file:** `GITHUB_TOKEN`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_FILE`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `ALERT_WEBHOOK_URL`,
+- **Secrets never go in the file:** `GITHUB_TOKEN`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_FILE`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `TRELLO_API_SECRET`, `ALERT_WEBHOOK_URL`,
   `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` in the file are a config error; keep them in `.env`.
 - Unknown keys (the error lists the valid ones) and wrong types (the error names the key) are config
   errors. Strings are strict: quote numbers that should be text.
@@ -309,6 +309,24 @@ path is fine; a missing file at an explicit `LIGHTS_OUT_CONFIG` is a config erro
   `REPORT_PORT` from the environment only.
 - `lights-out config` prints the effective settings, one per line, with the source (`env`, `file` or
   `default`). Secrets show only as `set` or `not set`. It needs no credentials.
+
+## Webhooks (hosted mode)
+
+By default lights-out polls the board every `POLL_SECONDS`. In hosted mode Trello can tell it about
+changes right away. Polling stays as the fallback, so raise `POLL_SECONDS` (e.g. to `300`).
+
+- `WEBHOOK_PORT`: port of a separate listener (empty = off). It serves **only** `/webhooks/...` (404 for
+  everything else), so the dashboard stays on localhost. Publish the port in `docker-compose.yml`
+  (see the commented example) and put a TLS reverse proxy in front; lights-out does not do TLS.
+- `PUBLIC_URL`: the externally reachable base URL, e.g. `https://lights-out.example.com` (required).
+- `TRELLO_API_SECRET`: the secret at <https://trello.com/app-key> (required). Calls are verified with
+  the `X-Trello-Webhook` HMAC signature; bad signatures get 401.
+- `lights-out webhooks register` creates (or updates) the board's webhook for `PUBLIC_URL/webhooks/trello`;
+  `webhooks list` shows the token's webhooks; `webhooks delete` removes this one.
+- `lights-out doctor` checks the settings and that the webhook exists and is active.
+
+A card moved into or created in the ready list, or a comment on a card in Needs Info, wakes the watcher.
+Trello only for now; Jira webhooks are not supported.
 
 ## Alerts
 

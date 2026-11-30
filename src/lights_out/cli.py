@@ -21,10 +21,12 @@ from .integrations.alerts import Alerter
 from .integrations.github import GitHubClient, GitHubError
 from .integrations.github_auth import GitHubAppTokenProvider, TokenProvider, provider_from_config
 from .integrations.jira import JiraClient, JiraError
+from .integrations.trello import TrelloClient, TrelloError
 from .orchestration.followup import PRWatcher
 from .orchestration.health import Heartbeat
 from .orchestration.pipeline import Pipeline
 from .orchestration.scheduler import Scheduler, run_until_signal, serve_reports
+from .orchestration.webhooks import serve_webhooks
 from .orchestration.workspace import Workspace, bootstrap_repository
 from .reporting.report import write_reports
 from .reporting.store import Store
@@ -204,7 +206,76 @@ def _doctor_jira_transitions(cfg: Config, tracker: Tracker) -> None:
         print(f"  transitions not checked: {e}")
 
 
-def cmd_doctor(cfg: Config, provider: TokenProvider | None = None) -> int:
+def _trello_client(cfg: Config) -> TrelloClient:
+    return TrelloClient(cfg.trello_api_key, cfg.trello_token, cfg.trello_board_id)
+
+
+def cmd_webhooks(cfg: Config, action: str, client: TrelloClient | None = None) -> int:
+    if cfg.tracker != "trello":
+        print("Webhooks support Trello only for now.", file=sys.stderr)
+        return 2
+    if action in ("register", "delete") and not cfg.public_url:
+        print("Set PUBLIC_URL (the externally reachable base URL) first.", file=sys.stderr)
+        return 2
+    client = client or _trello_client(cfg)
+    url = cfg.webhook_callback_url
+    try:
+        hooks = client.webhooks()
+        mine = [h for h in hooks if h.get("callbackURL") == url]
+        if action == "list":
+            if not hooks:
+                print("No webhooks")
+            for h in hooks:
+                print(f"{h.get('id')}  {h.get('idModel')}  {h.get('callbackURL')}  active={h.get('active')}")
+        elif action == "register":
+            if mine:
+                client.update_webhook(mine[0]["id"], url, cfg.trello_board_id)
+                print(f"Updated webhook {mine[0]['id']} -> {url}")
+            else:
+                created = client.create_webhook(url, cfg.trello_board_id)
+                print(f"Created webhook {(created or {}).get('id')} -> {url}")
+        elif action == "delete":
+            if not mine:
+                print(f"No webhook for {url}")
+            for h in mine:
+                client.delete_webhook(h["id"])
+                print(f"Deleted webhook {h['id']} ({url})")
+    except (TrelloError, httpx.HTTPError) as e:
+        print(f"Webhooks: FAILED: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _doctor_webhooks(cfg: Config, client: TrelloClient | None = None) -> bool:
+    if not cfg.webhook_port:
+        print(f"Webhooks: off (polling every {cfg.poll_seconds}s)")
+        return True
+    ok = True
+    print(f"Webhooks: port {cfg.webhook_port}, PUBLIC_URL {cfg.public_url or 'NOT SET'}")
+    if not cfg.public_url:
+        ok = False
+    if cfg.trello_api_secret:
+        print("  TRELLO_API_SECRET: set")
+    else:
+        ok = False
+        print("  TRELLO_API_SECRET: NOT SET")
+    try:
+        client = client or _trello_client(cfg)
+        mine = [h for h in client.webhooks() if h.get("callbackURL") == cfg.webhook_callback_url]
+    except (TrelloError, httpx.HTTPError) as e:
+        print(f"Webhooks: FAILED: {e}")
+        return False
+    if not mine:
+        print("Webhooks: MISSING, run `lights-out webhooks register`")
+        return False
+    if not any(h.get("active") for h in mine):
+        print("Webhooks: INACTIVE, run `lights-out webhooks register`")
+        return False
+    print(f"Webhooks: OK ({cfg.webhook_callback_url})")
+    return ok
+
+
+def cmd_doctor(cfg: Config, provider: TokenProvider | None = None, webhook_client: TrelloClient | None = None) -> int:
     ok = True
     provider = provider or provider_from_config(cfg)
     tracker = make_tracker(cfg)
@@ -258,6 +329,7 @@ def cmd_doctor(cfg: Config, provider: TokenProvider | None = None) -> int:
         print(f"Alerts: webhook set (events: {', '.join(cfg.alert_events)})")
     else:
         print("Alerts: off (ALERT_WEBHOOK_URL is empty)")
+    ok = _doctor_webhooks(cfg, webhook_client) and ok
     try:
         model = check_claude(cfg)
         print(f"Claude: OK (model {model})")
@@ -372,6 +444,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("run-once", help="process every Queued card now, then exit")
     sub.add_parser("doctor", help="check the tracker (Trello or Jira), GitHub (incl. branch protection) and Claude")
     sub.add_parser("test-alert", help="send a test message to ALERT_WEBHOOK_URL")
+    wh = sub.add_parser("webhooks", help="manage the Trello webhook for this board (hosted mode)")
+    wh.add_argument("action", choices=["register", "list", "delete"])
     sub.add_parser("setup-board", help="create missing Trello lists and repository labels")
     boot = sub.add_parser("bootstrap", help="give an empty repository its first commit (CI, Makefile, CLAUDE.md)")
     boot.add_argument("repo", help="repository label or owner/repo (must be in REPO_LABELS or DEFAULT_REPO)")
@@ -419,6 +493,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_doctor(cfg, provider)
     if args.command == "test-alert":
         return cmd_test_alert(cfg)
+    if args.command == "webhooks":
+        return cmd_webhooks(cfg, args.action)
     if args.command == "setup-board":
         try:
             created, labels = setup_board(cfg)
@@ -455,6 +531,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run":
         _warn_if_open_board(cfg)
         serve_reports(cfg, scheduler.heartbeat)
+        if cfg.webhook_port:
+            serve_webhooks(cfg, scheduler.wake)
         asyncio.run(run_until_signal(scheduler.run_forever(), stop=scheduler.stop))
     return 0
 

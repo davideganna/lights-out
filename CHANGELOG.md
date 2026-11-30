@@ -7,6 +7,9 @@ All notable changes to lights-out are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Trello webhooks (hosted mode): optional listener on `WEBHOOK_PORT` serving only `/webhooks/trello`
+  (HMAC-verified with `TRELLO_API_SECRET`, `PUBLIC_URL` required) that wakes the scheduler immediately;
+  polling remains the fallback. New `lights-out webhooks register|list|delete` and a `doctor` check.
 - Jira Cloud adapter (`TRACKER=jira`, REST API v3, email + API token): `JIRA_BASE_URL`, `JIRA_EMAIL`,
   `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY` and optional `JIRA_JQL`. Stages map to status names, issues move by
   workflow transition, and `doctor` / `setup-board` check the project's statuses. See README "Using Jira".
