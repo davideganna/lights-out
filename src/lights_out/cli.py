@@ -297,7 +297,10 @@ def cmd_doctor(cfg: Config, provider: TokenProvider | None = None, webhook_clien
             print(f"Jira: auth OK as {tracker.me()}; project {cfg.jira_project_key} statuses = {sorted(names)}")
             if missing:
                 ok = False
-                print(f"  missing statuses {missing}: add them to the project's workflow (see README, Using Jira)")
+                print(
+                    f"  missing statuses {missing}: add them to the project's workflow "
+                    "(see the docs, Configuration → Jira)"
+                )
             _doctor_jira_transitions(cfg, tracker)
         else:
             print(f"Trello: board OK, lists = {sorted(names)}")
