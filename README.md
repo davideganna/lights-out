@@ -299,7 +299,7 @@ path is fine; a missing file at an explicit `LIGHTS_OUT_CONFIG` is a config erro
 - `allowed_members`, `human_review_paths` and `alert_events` are YAML lists.
 - **Precedence:** an environment variable, if set (even empty), wins over the file, and the file wins over
   the built-in default. Existing `.env`-only setups keep working unchanged.
-- **Secrets never go in the file:** `GITHUB_TOKEN`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_FILE`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `TRELLO_API_SECRET`, `ALERT_WEBHOOK_URL`,
+- **Secrets never go in the file:** `GITHUB_TOKEN`, `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY_FILE`, `TRELLO_API_KEY`, `TRELLO_TOKEN`, `TRELLO_API_SECRET`, `GITHUB_WEBHOOK_SECRET`, `ALERT_WEBHOOK_URL`,
   `CLAUDE_CODE_OAUTH_TOKEN` and `ANTHROPIC_API_KEY` in the file are a config error; keep them in `.env`.
 - Unknown keys (the error lists the valid ones) and wrong types (the error names the key) are config
   errors. Strings are strict: quote numbers that should be text.
@@ -327,6 +327,23 @@ changes right away. Polling stays as the fallback, so raise `POLL_SECONDS` (e.g.
 
 A card moved into or created in the ready list, or a comment on a card in Needs Info, wakes the watcher.
 Trello only for now; Jira webhooks are not supported.
+
+### GitHub webhooks
+
+GitHub can also wake lights-out right away: PR comments, reviews and closes run the PR watcher without
+waiting for `PR_POLL_SECONDS`, and a finished check suite ends the CI wait early. The watcher still runs
+only when no card is in progress.
+
+- `GITHUB_WEBHOOK_SECRET`: a secret of your choice (optional). Without it `/webhooks/github` answers 404.
+  It needs `WEBHOOK_PORT` and `PUBLIC_URL` as above. Calls are verified with `X-Hub-Signature-256`; bad
+  signatures get 401.
+- In the repository: Settings → Webhooks → Add webhook. Payload URL `PUBLIC_URL/webhooks/github`, content
+  type `application/json`, the same secret, and "Let me select individual events": Issue comments, Pull
+  requests, Pull request reviews, Pull request review comments and Check suites.
+- Repositories not in `REPO_LABELS`/`DEFAULT_REPO` are ignored. Polling (`PR_POLL_SECONDS`, the CI poll)
+  stays as the fallback.
+- With a GitHub App, its own webhook (App settings: webhook URL plus the same secret) can be used
+  instead, subscribed to the same events.
 
 ## Alerts
 

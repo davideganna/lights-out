@@ -18,7 +18,7 @@ from .core.config import Config, ConfigError, effective_settings, ignored_repo_o
 from .core.routing import Route
 from .core.tracker import Tracker, TrackerError, make_tracker
 from .integrations.alerts import Alerter
-from .integrations.github import GitHubClient, GitHubError
+from .integrations.github import CIWaiters, GitHubClient, GitHubError
 from .integrations.github_auth import GitHubAppTokenProvider, TokenProvider, provider_from_config
 from .integrations.jira import JiraClient, JiraError
 from .integrations.trello import TrelloClient, TrelloError
@@ -47,8 +47,9 @@ def _workspace(cfg: Config, name: str, route: Route, provider: TokenProvider) ->
     )
 
 
-def _github_factory(provider: TokenProvider):
-    return lambda repo: GitHubClient(lambda: provider.token_for(repo), repo)
+def _github_factory(provider: TokenProvider, ci_waiters: CIWaiters | None = None):
+    extra = {"ci_waiters": ci_waiters} if ci_waiters is not None else {}
+    return lambda repo: GitHubClient(lambda: provider.token_for(repo), repo, **extra)
 
 
 def apply_bot_author(cfg: Config, provider: TokenProvider) -> None:
@@ -71,18 +72,24 @@ def build(cfg: Config, provider: TokenProvider) -> tuple[Tracker, Store, Schedul
     store = Store(cfg.db_path)
     alerter = Alerter(cfg.alert_webhook_url, cfg.alert_events)
     heartbeat = Heartbeat()
+    ci_waiters = CIWaiters()
     pipeline = Pipeline(
         cfg,
         tracker,
-        github_factory=_github_factory(provider),
+        github_factory=_github_factory(provider, ci_waiters),
         store=store,
         agents_factory=lambda transcript_dir, budget, repo_cfg: ClaudeAgents(repo_cfg, transcript_dir, budget),
         workspace_factory=lambda t, route: _workspace(cfg, t.id, route, provider),
         alerter=alerter,
         heartbeat=heartbeat,
     )
-    watcher = PRWatcher(cfg, tracker, store, _github_factory(provider), revise=pipeline.revise, alerter=alerter)
-    return tracker, store, Scheduler(cfg, tracker, store, pipeline, heartbeat, alerter=alerter, pr_watcher=watcher)
+    watcher = PRWatcher(
+        cfg, tracker, store, _github_factory(provider, ci_waiters), revise=pipeline.revise, alerter=alerter
+    )
+    scheduler = Scheduler(
+        cfg, tracker, store, pipeline, heartbeat, alerter=alerter, pr_watcher=watcher, ci_waiters=ci_waiters
+    )
+    return tracker, store, scheduler
 
 
 def _targets(cfg: Config) -> list[tuple[str, str]]:
@@ -259,6 +266,10 @@ def _doctor_webhooks(cfg: Config, client: TrelloClient | None = None) -> bool:
     else:
         ok = False
         print("  TRELLO_API_SECRET: NOT SET")
+    if cfg.github_webhook_secret:
+        print("  GITHUB_WEBHOOK_SECRET: set")
+    else:
+        print("  GITHUB_WEBHOOK_SECRET: not set (GitHub webhooks off)")
     try:
         client = client or _trello_client(cfg)
         mine = [h for h in client.webhooks() if h.get("callbackURL") == cfg.webhook_callback_url]
@@ -532,7 +543,12 @@ def main(argv: list[str] | None = None) -> int:
         _warn_if_open_board(cfg)
         serve_reports(cfg, scheduler.heartbeat)
         if cfg.webhook_port:
-            serve_webhooks(cfg, scheduler.wake)
+            serve_webhooks(
+                cfg,
+                scheduler.wake,
+                on_pr_event=scheduler.wake_pr_watcher,
+                on_ci_done=scheduler.ci_waiters.notify,
+            )
         asyncio.run(run_until_signal(scheduler.run_forever(), stop=scheduler.stop))
     return 0
 

@@ -378,3 +378,18 @@ async def test_scheduler_passes_the_remaining_daily_budget(setup):
     assert await sched.work_once()
     assert await sched.work_once()
     assert sched.pipeline.budgets == [10.0, 6.0]
+
+
+def test_wake_pr_watcher_marks_due_and_is_safe_before_run(setup):
+    sched, _, _ = setup([])
+    sched.wake_pr_watcher()  # no watcher: no-op
+
+    class W:
+        due = 0
+
+        def mark_due(self):
+            self.due += 1
+
+    sched.pr_watcher = w = W()
+    sched.wake_pr_watcher()  # before run_forever: marks due, wake is a no-op
+    assert w.due == 1

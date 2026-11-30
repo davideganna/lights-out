@@ -7,6 +7,8 @@ All notable changes to lights-out are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- GitHub webhooks (hosted mode): `POST /webhooks/github`, HMAC-verified with `GITHUB_WEBHOOK_SECRET`, wakes
+  the PR watcher on PR comments, reviews and closes and ends the CI wait early on a completed check suite.
 - Trello webhooks (hosted mode): optional listener on `WEBHOOK_PORT` serving only `/webhooks/trello`
   (HMAC-verified with `TRELLO_API_SECRET`, `PUBLIC_URL` required) that wakes the scheduler immediately;
   polling remains the fallback. New `lights-out webhooks register|list|delete` and a `doctor` check.

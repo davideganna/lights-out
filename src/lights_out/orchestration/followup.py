@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import sqlite3
+import threading
 import time
 from collections.abc import Awaitable, Callable
 
@@ -49,13 +50,19 @@ class PRWatcher:
         self.clock = clock
         self._last: float | None = None
         self._revised = False
+        self._due = threading.Event()
+
+    def mark_due(self) -> None:
+        """Check at the next chance, ignoring the poll interval (set from webhook threads)."""
+        self._due.set()
 
     async def maybe_check(self) -> None:
         if self.cfg.pr_poll_seconds <= 0 or self.store.running():
             return
         now = self.clock()
-        if self._last is not None and now - self._last < self.cfg.pr_poll_seconds:
+        if not self._due.is_set() and self._last is not None and now - self._last < self.cfg.pr_poll_seconds:
             return
+        self._due.clear()
         self._last = now
         await self.check_all()
 
@@ -63,6 +70,7 @@ class PRWatcher:
         """Startup check: don't wait for the interval."""
         if self.cfg.pr_poll_seconds <= 0:
             return
+        self._due.clear()
         self._last = self.clock()
         await self.check_all()
 
