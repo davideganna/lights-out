@@ -325,6 +325,8 @@ changes right away. Polling stays as the fallback, so raise `POLL_SECONDS` (e.g.
   `webhooks list` shows the token's webhooks; `webhooks delete` removes this one.
 - `lights-out doctor` checks the settings and that the webhook exists and is active.
 
+Deploying on a VPS: see [deploy/README.md](deploy/README.md).
+
 A card moved into or created in the ready list, or a comment on a card in Needs Info, wakes the watcher.
 Trello only for now; Jira webhooks are not supported.
 

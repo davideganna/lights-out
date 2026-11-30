@@ -1,0 +1,37 @@
+# Production stack for a small VPS: lights-out (pre-built image) behind Caddy.
+# Only Caddy is public (80/443); the dashboard is bound to localhost for an SSH tunnel.
+services:
+  lights-out:
+    image: ghcr.io/davideganna/lights-out:latest
+    env_file: .env
+    volumes:
+      - lights-out-data:/data
+      - ./lights-out.yaml:/app/lights-out.yaml:ro
+      # GitHub App private key (see README "Using a GitHub App"):
+      # - ./github-app.pem:/run/secrets/github-app.pem:ro
+    ports:
+      - "127.0.0.1:8080:8080"   # dashboard, reached through an SSH tunnel only
+      # The webhook port (WEBHOOK_PORT=8081) is NOT published: Caddy reaches it over the Compose network.
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+    depends_on:
+      - lights-out
+
+volumes:
+  lights-out-data:
+    name: lights-out-data
+  caddy-data:
+  caddy-config:

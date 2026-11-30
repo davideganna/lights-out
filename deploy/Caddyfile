@@ -1,0 +1,10 @@
+# Automatic HTTPS for the site address. Only /webhooks/* is proxied; everything else is a 404.
+# The upstream port must match WEBHOOK_PORT in .env.
+{$PUBLIC_HOST} {
+	handle /webhooks/* {
+		reverse_proxy lights-out:8081
+	}
+	handle {
+		respond 404
+	}
+}
