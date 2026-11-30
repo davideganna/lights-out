@@ -26,7 +26,7 @@ SETTING_VARS = [
     "TRELLO_BOARD_ID", "REPO_LABELS", "ALLOWED_MEMBERS", "DEFAULT_REPO", "MAX_DAY_USD", "MAX_FIX_ATTEMPTS",
     "CHECK_COMMAND", "MERGE_WITHOUT_CI", "HUMAN_REVIEW_PATHS", "ALERT_EVENTS", "PLANNER_EFFORT", "CODER_EFFORT",
     "BASE_BRANCH", "GITHUB_REPO", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ALERT_WEBHOOK_URL",
-    "WEBHOOK_PORT", "PUBLIC_URL", "TRELLO_API_SECRET",
+    "WEBHOOK_PORT", "PUBLIC_URL", "TRELLO_API_SECRET", "GITHUB_WEBHOOK_SECRET",
     *[f"LIST_{n.upper()}" for n in Lists().__dict__],
 ]  # fmt: skip
 
@@ -548,3 +548,18 @@ def test_trello_api_secret_display(env):
     env.delenv("TRELLO_API_SECRET")
     shown = {k: v for k, v, _ in effective_settings(os.environ)}
     assert shown["trello_api_secret"] == "not set"
+
+
+def test_github_webhook_secret_loaded_scrubbed_and_hidden(wh_env):
+    wh_env.setenv("GITHUB_WEBHOOK_SECRET", "gh-s3cret")
+    cfg = Config.from_env()
+    assert cfg.github_webhook_secret == "gh-s3cret"
+    assert "gh-s3cret" not in repr(cfg)
+    assert "GITHUB_WEBHOOK_SECRET" not in os.environ
+    wh_env.setenv("GITHUB_WEBHOOK_SECRET", "gh-s3cret")
+    shown = {k: v for k, v, _ in effective_settings(os.environ)}
+    assert shown["github_webhook_secret"] == "set"
+
+
+def test_github_webhook_secret_is_optional(wh_env):
+    assert load().github_webhook_secret == ""

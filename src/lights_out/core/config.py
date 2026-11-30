@@ -25,6 +25,7 @@ _ORCHESTRATOR_SECRETS = (
     "JIRA_API_TOKEN",
     "ALERT_WEBHOOK_URL",
     "TRELLO_API_SECRET",
+    "GITHUB_WEBHOOK_SECRET",
 )
 
 # Kinds of alert lights-out can send (ALERT_EVENTS picks a subset).
@@ -230,6 +231,7 @@ class Config:
     webhook_port: int = 0
     public_url: str = ""
     trello_api_secret: str = field(default="", repr=False)
+    github_webhook_secret: str = field(default="", repr=False)
 
     # Alerts: POST {"text": ...} to this URL (secret; empty = off) for the listed events
     alert_webhook_url: str = field(default="", repr=False)
@@ -339,6 +341,7 @@ class Config:
             lists=Lists(**{n: values[f"lists.{n}"] for n in Lists().__dict__}),
             alert_webhook_url=_get("ALERT_WEBHOOK_URL").strip(),
             trello_api_secret=_get("TRELLO_API_SECRET").strip(),
+            github_webhook_secret=_get("GITHUB_WEBHOOK_SECRET").strip(),
             github_app_id=app_id,
             github_app_private_key_file=key_file,
             **simple,
@@ -387,6 +390,7 @@ FILE_SECRET_KEYS = (
     "jira_api_token",
     "alert_webhook_url",
     "trello_api_secret",
+    "github_webhook_secret",
     "claude_code_oauth_token",
     "anthropic_api_key",
 )
@@ -445,6 +449,7 @@ _DISPLAY_SECRETS = (
     "JIRA_API_TOKEN",
     "ALERT_WEBHOOK_URL",
     "TRELLO_API_SECRET",
+    "GITHUB_WEBHOOK_SECRET",
     "CLAUDE_CODE_OAUTH_TOKEN",
     "ANTHROPIC_API_KEY",
 )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -59,6 +60,30 @@ class BranchProtection:
     enforce_admins: bool = False
 
 
+class CIWaiters:
+    """Thread-safe registry of the commits a CI wait is blocked on, so a webhook can end the sleep."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._events: dict[str, threading.Event] = {}
+
+    def register(self, sha: str) -> threading.Event:
+        with self._lock:
+            return self._events.setdefault(sha, threading.Event())
+
+    def unregister(self, sha: str) -> None:
+        with self._lock:
+            self._events.pop(sha, None)
+
+    def notify(self, sha: str) -> bool:
+        with self._lock:
+            event = self._events.get(sha)
+            if event is None:
+                return False
+            event.set()
+            return True
+
+
 class GitHubClient:
     def __init__(
         self,
@@ -68,8 +93,10 @@ class GitHubClient:
         http: httpx.Client | None = None,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        ci_waiters: CIWaiters | None = None,
     ):
         self.repo = repo
+        self._ci_waiters = ci_waiters
         self._token = (lambda: token) if isinstance(token, str) else token
         self._sleep = sleep
         self._clock = clock
@@ -252,18 +279,28 @@ class GitHubClient:
 
         'none' means no check run appeared within grace_s (the repo has no CI)."""
         start = self._clock()
-        while True:
-            state, failed = self.ci_status(sha)
-            if on_poll is not None:
-                on_poll()
-            elapsed = self._clock() - start
-            if state in ("success", "failure"):
-                return state, failed
-            if state == "none" and elapsed >= grace_s:
-                return "none", []
-            if elapsed >= timeout_s:
-                return "timeout", []
-            self._sleep(poll_s)
+        waiters = self._ci_waiters
+        event = waiters.register(sha) if waiters is not None else None
+        try:
+            while True:
+                state, failed = self.ci_status(sha)
+                if on_poll is not None:
+                    on_poll()
+                elapsed = self._clock() - start
+                if state in ("success", "failure"):
+                    return state, failed
+                if state == "none" and elapsed >= grace_s:
+                    return "none", []
+                if elapsed >= timeout_s:
+                    return "timeout", []
+                if event is not None:
+                    event.wait(poll_s)
+                    event.clear()
+                else:
+                    self._sleep(poll_s)
+        finally:
+            if waiters is not None:
+                waiters.unregister(sha)
 
     def merge(self, number: int, *, title: str) -> str:
         res = self._req(

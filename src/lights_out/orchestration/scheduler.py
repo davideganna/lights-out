@@ -49,7 +49,9 @@ class Scheduler:
         alerter=None,
         *,
         pr_watcher: PRWatcher | None = None,
+        ci_waiters=None,
     ):
+        self.ci_waiters = ci_waiters
         self.alerter = alerter or NullAlerter()
         self._budget_alerted_day: str | None = None
         self.cfg = cfg
@@ -159,6 +161,12 @@ class Scheduler:
         while not self.stop.is_set() and await self.work_once():
             pass
         write_reports(self.store, self.cfg.reports_dir, today(), runs_dir=self.cfg.runs_dir)
+
+    def wake_pr_watcher(self) -> None:
+        """Have the PR watcher run at the next idle moment. Safe from any thread."""
+        if self.pr_watcher is not None:
+            self.pr_watcher.mark_due()
+            self.wake()
 
     def wake(self) -> None:
         """End the idle wait now. Safe to call from any thread; does nothing before run_forever."""

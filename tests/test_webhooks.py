@@ -22,13 +22,16 @@ from lights_out.orchestration.scheduler import Scheduler
 from lights_out.orchestration.webhooks import (
     MAX_BODY,
     build_webhook_server,
+    github_action,
     is_relevant_trello_action,
+    verify_github,
     verify_trello,
 )
 from lights_out.reporting.store import Store
 from tests.test_scheduler import FakePipeline, FakeTrello
 
 SECRET = "api-secret"
+GH_SECRET = "gh-secret"
 URL = "https://lo.example.com/webhooks/trello"
 
 
@@ -55,6 +58,8 @@ def cfg(tmp_path) -> Config:
         webhook_port=8081,
         public_url="https://lo.example.com",
         trello_api_secret=SECRET,
+        github_webhook_secret=GH_SECRET,
+        default_repo="o/default",
     )
 
 
@@ -373,3 +378,177 @@ def test_api_error_exits_1(cfg, capsys):
     c, _ = client_with(lambda r: httpx.Response(500, text="boom"))
     assert cli.cmd_webhooks(cfg, "list", c) == 1
     assert "FAILED" in capsys.readouterr().err
+
+
+# --- GitHub --------------------------------------------------------------------------------------
+
+
+def gh_sign(body: bytes, secret=GH_SECRET) -> str:
+    return "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+
+
+def test_verify_github():
+    body = b'{"a": 1}'
+    good = gh_sign(body)
+    assert verify_github(GH_SECRET, body, good)
+    assert not verify_github(GH_SECRET, body, gh_sign(body, "other"))
+    assert not verify_github(GH_SECRET, b"tampered", good)
+    assert not verify_github(GH_SECRET, body, None)
+    assert not verify_github(GH_SECRET, body, "")
+    assert not verify_github(GH_SECRET, body, good.removeprefix("sha256="))
+
+
+def test_verify_github_uses_constant_time_compare(monkeypatch):
+    calls = []
+    real = hmac.compare_digest
+    monkeypatch.setattr(webhooks.hmac, "compare_digest", lambda a, b: calls.append(1) or real(a, b))
+    assert verify_github(GH_SECRET, b"x", gh_sign(b"x"))
+    assert len(calls) == 1
+
+
+def gh_payload(action_, repo="o/app", **extra) -> dict:
+    return {"action": action_, "repository": {"full_name": repo}, **extra}
+
+
+ALLOWED = {"o/app", "o/default"}
+PR_COMMENT = gh_payload("created", issue={"pull_request": {"url": "u"}})
+CI_DONE = gh_payload("completed", check_suite={"head_sha": "abc"})
+
+
+@pytest.mark.parametrize(
+    "event, payload, expected",
+    [
+        ("issue_comment", PR_COMMENT, "pr"),
+        ("pull_request_review", gh_payload("submitted"), "pr"),
+        ("pull_request_review_comment", gh_payload("created"), "pr"),
+        ("pull_request", gh_payload("closed"), "pr"),
+        ("check_suite", CI_DONE, "ci"),
+        ("issue_comment", gh_payload("created", issue={}), None),
+        ("issue_comment", gh_payload("edited", issue={"pull_request": {}}), None),
+        ("pull_request", gh_payload("opened"), None),
+        ("pull_request_review", gh_payload("dismissed"), None),
+        ("check_suite", gh_payload("requested"), None),
+        ("push", gh_payload("created"), None),
+        ("pull_request", {}, None),
+        ("pull_request", {"action": "closed", "repository": None}, None),
+        ("issue_comment", {"action": "created", "repository": {"full_name": "o/app"}}, None),
+        ("pull_request", gh_payload("closed", repo="x/other"), None),
+        ("pull_request", gh_payload("closed", repo="O/APP"), "pr"),
+        ("pull_request", gh_payload("closed", repo="o/default"), "pr"),
+    ],
+)
+def test_github_action(event, payload, expected):
+    assert github_action(event, payload, ALLOWED) == expected
+
+
+@pytest.fixture
+def gh_listener(cfg):
+    prs, cis = [], []
+    server = build_webhook_server(
+        cfg, lambda: None, host="127.0.0.1", port=0, on_pr_event=lambda: prs.append(1), on_ci_done=cis.append
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", prs, cis
+    server.shutdown()
+    server.server_close()
+
+
+def gh_post(base, payload, event="pull_request", sig=True):
+    body = json.dumps(payload).encode()
+    headers = {"X-GitHub-Event": event}
+    if sig is True:
+        headers["X-Hub-Signature-256"] = gh_sign(body)
+    elif sig:
+        headers["X-Hub-Signature-256"] = sig
+    return httpx.post(base + "/webhooks/github", content=body, headers=headers)
+
+
+def test_github_valid_pr_and_ci_events(gh_listener):
+    base, prs, cis = gh_listener
+    assert gh_post(base, gh_payload("closed")).status_code == 200
+    assert gh_post(base, CI_DONE, event="check_suite").status_code == 200
+    _wait_for(lambda: prs and cis)
+    assert prs == [1] and cis == ["abc"]
+    assert httpx.head(base + "/webhooks/github").status_code == 200
+
+
+def test_github_irrelevant_event_is_ok_but_silent(gh_listener):
+    base, prs, cis = gh_listener
+    assert gh_post(base, gh_payload("opened")).status_code == 200
+    assert gh_post(base, gh_payload("closed", repo="x/unknown")).status_code == 200
+    assert gh_post(base, gh_payload("closed"), event="ping").status_code == 200
+    assert prs == [] and cis == []
+
+
+@pytest.mark.parametrize("sig", [False, "sha256=bogus"])
+def test_github_bad_signature_401(gh_listener, caplog, sig):
+    base, prs, cis = gh_listener
+    with caplog.at_level(logging.WARNING):
+        assert gh_post(base, gh_payload("closed"), sig=sig).status_code == 401
+    assert prs == [] and cis == []
+    assert any(r.levelno == logging.WARNING for r in caplog.records)
+    assert GH_SECRET not in caplog.text and "bogus" not in caplog.text
+
+
+def test_github_endpoint_off_without_secret(cfg):
+    cfg.github_webhook_secret = ""
+    prs = []
+    server = build_webhook_server(cfg, lambda: None, host="127.0.0.1", port=0, on_pr_event=lambda: prs.append(1))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        assert gh_post(base, gh_payload("closed")).status_code == 404
+        assert httpx.head(base + "/webhooks/github").status_code == 404
+        assert prs == []
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+class _Watcher:
+    def __init__(self):
+        self.calls = 0
+        self.due = threading.Event()
+
+    def mark_due(self):
+        self.due.set()
+
+    async def maybe_check(self):
+        if self.due.is_set():
+            self.due.clear()
+            self.calls += 1
+
+    async def check_now(self):
+        pass
+
+
+async def test_github_event_wakes_pr_watcher_end_to_end(cfg, tmp_path):
+    cfg.poll_seconds = 3600
+    cfg.pr_poll_seconds = 3600
+    trello = FakeTrello([])
+    store = Store(tmp_path / "s.db")
+    sched = Scheduler(cfg, trello, store, FakePipeline(store, trello), pr_watcher=(w := _Watcher()))
+    server = build_webhook_server(
+        cfg, sched.wake, host="127.0.0.1", port=0, on_pr_event=sched.wake_pr_watcher, on_ci_done=lambda s: None
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    task = asyncio.create_task(sched.run_forever())
+    try:
+        await asyncio.sleep(0.2)
+        assert w.calls == 0
+        await asyncio.to_thread(gh_post, base, gh_payload("opened"))
+        await asyncio.sleep(0.2)
+        assert w.calls == 0
+        await asyncio.to_thread(gh_post, base, gh_payload("submitted"), "pull_request_review")
+        for _ in range(100):
+            if w.calls:
+                break
+            await asyncio.sleep(0.02)
+        assert w.calls == 1
+    finally:
+        sched.stop.set()
+        sched.wake()
+        await asyncio.wait_for(task, 5)
+        server.shutdown()
+        server.server_close()

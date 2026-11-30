@@ -8,7 +8,7 @@ import httpx
 import pytest
 
 from lights_out.core.models import Comment, Ticket
-from lights_out.integrations.github import GitHubClient, GitHubError
+from lights_out.integrations.github import CIWaiters, GitHubClient, GitHubError
 from lights_out.integrations.trello import TrelloClient, queuing_member
 from lights_out.orchestration.workspace import Workspace, WorkspaceError, run_as
 from lights_out.reporting.report import write_reports
@@ -461,3 +461,49 @@ def test_ci_failure_logs_only_include_failed_runs():
     ]
     gh = _logs_client(runs, _redirecting("x"), [])
     assert [n for n, _ in gh.ci_failure_logs("sha")] == ["bad"]
+
+
+def test_wait_for_ci_wakes_on_notify_without_sleeping():
+    responses = iter([{"check_runs": [run("in_progress")]}, {"check_runs": [run("completed", "success")]}])
+    http = httpx.Client(
+        base_url="https://api.github.com",
+        transport=httpx.MockTransport(lambda req: httpx.Response(200, json=next(responses))),
+    )
+    waiters = CIWaiters()
+
+    def no_sleep(s):
+        raise AssertionError("must not sleep")
+
+    gh = GitHubClient("t", "o/r", http=http, sleep=no_sleep, ci_waiters=waiters)
+    polls = []
+
+    def on_poll():
+        polls.append(1)
+        if len(polls) == 1:
+            assert waiters.notify("sha")  # arrives during the poll: must not be lost
+
+    assert gh.wait_for_ci("sha", timeout_s=600, grace_s=120, poll_s=3600, on_poll=on_poll) == ("success", [])
+    assert len(polls) == 2
+    assert not waiters.notify("sha")  # unregistered afterwards
+
+
+def test_wait_for_ci_unregisters_on_error():
+    http = httpx.Client(
+        base_url="https://api.github.com", transport=httpx.MockTransport(lambda req: httpx.Response(500))
+    )
+    waiters = CIWaiters()
+    gh = GitHubClient("t", "o/r", http=http, ci_waiters=waiters)
+    with pytest.raises(GitHubError):
+        gh.wait_for_ci("sha", timeout_s=60, grace_s=10)
+    assert not waiters.notify("sha")
+
+
+def test_ci_waiters_notify_only_registered_sha():
+    waiters = CIWaiters()
+    assert not waiters.notify("a")
+    event = waiters.register("a")
+    assert not waiters.notify("b")
+    assert not event.is_set()
+    assert waiters.notify("a") and event.is_set()
+    waiters.unregister("a")
+    assert not waiters.notify("a")

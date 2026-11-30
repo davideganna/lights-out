@@ -331,6 +331,41 @@ async def test_maybe_check_skips_while_running(env):
     assert env.gh.requests == []
 
 
+async def test_mark_due_runs_before_interval_and_clears(env):
+    env.seed()
+    await env.watcher.maybe_check()
+    n = len(env.gh.requests)
+    env.now = 5
+    await env.watcher.maybe_check()
+    assert len(env.gh.requests) == n
+    env.watcher.mark_due()
+    await env.watcher.maybe_check()
+    m = len(env.gh.requests)
+    assert m > n
+    env.now = 6
+    await env.watcher.maybe_check()
+    assert len(env.gh.requests) == m  # flag cleared
+
+
+async def test_mark_due_waits_while_a_card_runs(env):
+    env.seed()
+    rid = env.store.start(day="2026-01-01", card_id="x", card_short_id="2", title="t", card_url="u")
+    env.watcher.mark_due()
+    await env.watcher.maybe_check()
+    assert env.gh.requests == []
+    env.store.finish(rid, status="failed", cost_usd=0, summary="")
+    await env.watcher.maybe_check()
+    assert env.gh.requests != []
+
+
+async def test_mark_due_ignored_when_polling_off(env):
+    env.seed()
+    env.cfg.pr_poll_seconds = 0
+    env.watcher.mark_due()
+    await env.watcher.maybe_check()
+    assert env.gh.requests == []
+
+
 async def test_maybe_check_respects_poll_interval(env):
     env.seed()
     await env.watcher.maybe_check()
