@@ -20,6 +20,8 @@ All notable changes to lights-out are documented here. The format follows
 - `TrackerError`, the common base of `TrelloError` and `JiraError`.
 
 ### Changed
+- README reorganised: pitch, quickstart, card lifecycle, table of contents and a commands table; advanced topics
+  moved after setup and usage.
 - Branch names use the lower-cased ticket id (`agent/lo-12-...` for Jira keys; Trello branches are unchanged).
 - Internal tracker interface: the pipeline, scheduler, PR watcher and CLI use a `Tracker` protocol
   (`core/tracker.py`) built by `make_tracker`. New setting `TRACKER` (default and only value: `trello`).
