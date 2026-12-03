@@ -1,0 +1,46 @@
+# Optional: restrict outbound traffic to an allow-list (needs Compose 2.24+).
+#   docker compose -f docker-compose.yml -f docker-compose.egress.yml up -d
+# See "Egress allow-list" in the main README. Caddy joins the sandbox network to reach the webhook port.
+services:
+  lights-out:
+    networks: [sandbox]
+    ports: !reset []  # published by `egress` instead
+    environment:
+      HTTPS_PROXY: http://egress:3128
+      HTTP_PROXY: http://egress:3128
+      https_proxy: http://egress:3128
+      http_proxy: http://egress:3128
+      NO_PROXY: localhost,127.0.0.1,::1
+      no_proxy: localhost,127.0.0.1,::1
+      NODE_USE_ENV_PROXY: "1"  # Node's built-in fetch ignores the variables above without it
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+    depends_on:
+      egress:
+        condition: service_healthy
+
+  egress:
+    image: ghcr.io/davideganna/lights-out:latest
+    command: ["egress-proxy", "--relay", "8080=lights-out:8080"]
+    user: agent
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:  # no env_file: this container must not hold any credentials
+      EGRESS_ALLOW: ${EGRESS_ALLOW:-}
+    networks: [sandbox, default]
+    ports:
+      - "127.0.0.1:8080:8080"   # dashboard
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  caddy:
+    networks: [sandbox, default]
+
+networks:
+  sandbox:
+    internal: true  # no route to the internet

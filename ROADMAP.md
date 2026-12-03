@@ -32,7 +32,8 @@ The phases are in priority order. Each item is a candidate ticket.
 - [x] Merge policy: auto-merge small or low-risk changes; require human approval when the diff touches
       CI, dependencies, auth, migrations, or is large. Configurable per repository (global settings for
       now; per-repository with `lights-out.yaml`) (per-repository: done)
-- [ ] Network egress allow-list for the container (GitHub, Anthropic, package registries)
+- [x] Network egress allow-list for the container (GitHub, Anthropic, package registries):
+      optional `docker-compose.egress.yml`
 - [x] Reviewer hardening: flag changes that weaken tests or CI as blocking
 
 ## Phase 3: Reliability
@@ -49,7 +50,7 @@ The phases are in priority order. Each item is a candidate ticket.
 
 ## Phase 4: Measure it (evaluation suite)
 
-- [ ] 20–30 realistic tickets on a sample repository, each with hidden acceptance tests
+- [x] 20–30 realistic tickets on a sample repository, each with hidden acceptance tests
 - [x] Metrics: success rate, cost and time per ticket, false "needs info", false "proceed"
 - [x] Run the suite in CI for prompt, model and effort changes; publish results in the README
 
@@ -59,8 +60,6 @@ The phases are in priority order. Each item is a candidate ticket.
 - [x] One config file (`lights-out.yaml`): board, column mapping, label → repository mapping, policies,
       budgets, check command
 - [x] Pre-built image on GHCR and tagged releases
-- [ ] `lights-out init`: interactive setup that checks credentials, creates board columns and
-- [ ] Pre-built image on GHCR and tagged releases
 - [x] `lights-out init`: interactive setup that checks credentials, creates board columns and
       bootstraps the target repository
 - [x] Hosted mode: Trello/Jira webhooks instead of polling, plus a deployment recipe for a small VPS (Trello and GitHub webhooks done; VPS recipe done)

@@ -430,6 +430,19 @@ def cmd_eval_report(args: argparse.Namespace) -> int:
         return 2
 
 
+def cmd_egress_proxy(args: argparse.Namespace) -> int:
+    from .integrations.egress import parse_allow, parse_relay, serve
+
+    try:
+        allow = parse_allow(os.environ.get("EGRESS_ALLOW", ""))
+        relays = [parse_relay(r) for r in args.relay]
+    except ValueError as e:
+        print(f"Configuration error: {e}", file=sys.stderr)
+        return 2
+    asyncio.run(serve(allow, relays))
+    return 0
+
+
 def cmd_config() -> int:
     try:
         rows = effective_settings()
@@ -473,6 +486,8 @@ def main(argv: list[str] | None = None) -> int:
     init.add_argument("--out", default=".", help="directory for .env and lights-out.yaml (default: current)")
     init.add_argument("--force", action="store_true", help="overwrite existing files")
     sub.add_parser("config", help="print the effective configuration and where each value comes from")
+    egress = sub.add_parser("egress-proxy", help="HTTPS proxy that only reaches allowed hosts (own container)")
+    egress.add_argument("--relay", action="append", default=[], metavar="PORT=HOST:PORT", help="forward inbound port")
     sub.add_parser("report", help="regenerate today's HTML report")
     parser.add_argument("-v", "--verbose", action="store_true")
     args = parser.parse_args(argv)
@@ -487,6 +502,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_eval_report(args)
     if args.command == "init":  # runs before any configuration exists
         return cmd_init(args)
+    if args.command == "egress-proxy":  # must hold no credentials
+        return cmd_egress_proxy(args)
     if args.command == "config":  # needs no credentials
         return cmd_config()
     try:

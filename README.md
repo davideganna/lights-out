@@ -21,6 +21,7 @@ comment on the card. It polls your board, so it needs no public URL, and it ship
   - [Merging held PRs](#merging-held-prs)
   - [Asking for changes on a lights-out PR](#asking-for-changes-on-a-lights-out-pr)
 - [Safety model](#safety-model)
+  - [Egress allow-list](#egress-allow-list)
 - [Configuration file](#configuration-file)
 - [Using Jira](#using-jira)
 - [Using a GitHub App](#using-a-github-app)
@@ -269,6 +270,23 @@ feedback that arrives when either limit is reached is picked up once it clears.
   current card back right away if it is in an agent stage. Blocking stages (checks, and delivery: push,
   PR, CI wait, merge) run to the end instead; if that takes longer than the 30 s `stop_grace_period`
   (e.g. waiting for CI), Docker kills the process and the crash recovery above applies.
+
+### Egress allow-list
+
+By default the container can reach the whole internet. The optional overlay `docker-compose.egress.yml` moves it to
+a network without internet access, where a small proxy (`egress`) is the only way out:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.egress.yml up -d --build
+```
+
+- Allowed: Claude, GitHub, Trello, PyPI and npm, HTTPS only (`DEFAULT_ALLOW` in `integrations/egress.py`).
+- Add hosts with `EGRESS_ALLOW` in `.env` (comma-separated, `example.com` or `*.example.com`). You need this for a
+  Jira site, the host of `ALERT_WEBHOOK_URL` and any other package registry.
+- `docker compose logs egress` lists refused hosts. Run `doctor` with the same two `-f` options to check the setup.
+- It limits where code can connect, not what it sends: an agent could still post data to an allowed host such as
+  GitHub with credentials of its own.
+- On a Linux host, services listening on all of the host's interfaces can still be reached from the container.
 
 ## Configuration file
 
