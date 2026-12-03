@@ -78,8 +78,8 @@ until `.env` and `lights-out.yaml` exist):
 docker run --rm -it -v "$PWD:/out" ghcr.io/davideganna/lights-out:latest init --out /out
 ```
 
-Or write them by hand from `.env.example` and the main README section
-[Configuration file](../README.md#configuration-file).
+Or write them by hand from `.env.example` and the docs section
+[Configuration file](../docs/configuration.md#configuration-file).
 
 ## 6. Webhook settings
 
@@ -164,5 +164,5 @@ line on the VPS (`crontab -e`) that alerts on failure:
 ```
 
 Set `ALERT_WEBHOOK_URL` in `.env` to be notified about problems, and try it with
-`docker compose run --rm lights-out test-alert`. See the main README sections
-[Monitoring](../README.md#monitoring) and [Alerts](../README.md#alerts).
+`docker compose run --rm lights-out test-alert`. See the docs sections
+[Monitoring](../docs/monitoring.md) and [Alerts](../docs/configuration.md#alerts).
