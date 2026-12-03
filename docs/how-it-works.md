@@ -22,12 +22,29 @@ Trello Queued ─► triage ─► implement ─► make check ⟲ fix ─► re
                                                  Trello Needs Info (with a comment)
 ```
 
-## Board columns
+## Card lifecycle
 
-Cards move through **Triaged → In Progress → Verifying → Reviewing → PR Opened → Done**. Errors (checks or
-review that never pass, CI failures) go to **Failed** with a comment, and unclear cards go to **Needs Info**.
-The column names are configurable (`LIST_*`, see [Tracker](configuration.md#tracker)); `lights-out setup-board`
-creates the missing ones.
+```
+To Do ─► Queued ─► Triaged ─► In Progress ─► Verifying ─► Reviewing ─► PR Opened ─► Done
+(you)    (you)      triage      implement      make check    review       PR open,     merged
+                                                                          waiting CI
+              side columns:  Needs Info   Failed
+```
+
+- **To Do** is your own backlog column, not a configured list. **Queued** (`ready`) is the one you move cards
+  into to start work. The other column names are the `lists:` settings (see [Configuration file](configuration.md#configuration-file)).
+- **Needs Info**: the ticket is unclear or too big, it has no or several repository labels (see
+  [Choosing the repository](#choosing-the-repository)), or the member who queued it is not in `ALLOWED_MEMBERS`.
+  The card gets a comment; answer it and move the card back to Queued.
+- **Failed**: checks or review that never pass, and other errors, with a comment. If a CI failure, a CI timeout or
+  a repository without CI (and `MERGE_WITHOUT_CI` off) stops delivery, the PR is left open and the card goes to
+  Failed too. Setting the `failed` list to `""` sends these cards to Needs Info instead. A PR closed without merge
+  also moves its card to Failed.
+- **PR Opened**: the PR is open and waiting for CI, or CI is green but a human must approve it (risky or large
+  change, see [The merge policy](#the-merge-policy) and [Merging held PRs](#merging-held-prs)).
+- Cards left mid-flight by a restart go back to Queued (see [Crash recovery](#crash-recovery-and-graceful-shutdown)).
+
+`lights-out setup-board` creates missing columns.
 
 By default lights-out polls the Queued column every `POLL_SECONDS` (15). Polling needs no public URL and
 exposes nothing. If you host it publicly, webhooks can wake it immediately; see

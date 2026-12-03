@@ -58,3 +58,22 @@ Instead of `init`, do it by hand:
 
 To run on a small server with HTTPS and webhooks, see the
 [deployment recipe](https://github.com/davideganna/lights-out/blob/main/deploy/README.md).
+
+## Commands
+
+Run them with `docker compose run --rm lights-out <command>`.
+
+| Command | What it does |
+|---|---|
+| `run` | daemon: process cards as soon as they are queued, serve the dashboard (what `docker compose up -d` starts) |
+| `run-once` | process every Queued card now, then exit |
+| `init [--out DIR] [--force]` | interactive setup: check credentials, write `.env` and `lights-out.yaml` |
+| `doctor` | check the tracker, GitHub (including branch protection) and Claude |
+| `config` | print the effective settings and where each value comes from; needs no credentials |
+| `setup-board` | create missing board columns and repository labels (Jira: list missing statuses) |
+| `bootstrap <label>` | give an empty repository its first commit (CI, Makefile, `CLAUDE.md`); label or `owner/repo` |
+| `test-alert` | send a test message to `ALERT_WEBHOOK_URL` |
+| `webhooks register\|list\|delete` | manage the Trello webhook (see [Webhooks](configuration.md#webhooks-hosted-mode)) |
+| `report` | regenerate today's HTML report |
+| `eval`, `eval-report` | evaluation, see [Evaluation](evaluation.md) |
+| `--version` | print the version |
