@@ -71,9 +71,26 @@ it. Set it.
 
 ## Known limits
 
-- **No network egress filtering yet.** The container can reach any host, so a manipulated agent could send
-  code it can read to the internet. It is on the [roadmap](https://github.com/davideganna/lights-out/blob/main/ROADMAP.md).
+- **Network egress is not filtered by default.** The container can reach any host, so a manipulated agent could
+  send code it can read to the internet. Turn on the [egress allow-list](#egress-allow-list) to restrict it.
   Until then, run it on a host with a firewall you control, and use a token limited to the target
   repositories.
 - **The dashboard has no authentication.** Keep it on localhost.
 - The agent can read the cloned repository, including any secrets committed to it.
+
+## Egress allow-list
+
+By default the container can reach the whole internet. The optional overlay `docker-compose.egress.yml` moves it to
+a network without internet access, where a small proxy (`egress`) is the only way out:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.egress.yml up -d --build
+```
+
+- Allowed: Claude, GitHub, Trello, PyPI and npm, HTTPS only (`DEFAULT_ALLOW` in `integrations/egress.py`).
+- Add hosts with `EGRESS_ALLOW` in `.env` (comma-separated, `example.com` or `*.example.com`). You need this for a
+  Jira site, the host of `ALERT_WEBHOOK_URL` and any other package registry.
+- `docker compose logs egress` lists refused hosts. Run `doctor` with the same two `-f` options to check the setup.
+- It limits where code can connect, not what it sends: an agent could still post data to an allowed host such as
+  GitHub with credentials of its own.
+- On a Linux host, services listening on all of the host's interfaces can still be reached from the container.
