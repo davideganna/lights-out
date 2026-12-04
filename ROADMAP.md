@@ -63,7 +63,7 @@ The phases are in priority order. Each item is a candidate ticket.
 - [x] `lights-out init`: interactive setup that checks credentials, creates board columns and
       bootstraps the target repository
 - [x] Hosted mode: Trello/Jira webhooks instead of polling, plus a deployment recipe for a small VPS (Trello and GitHub webhooks done; VPS recipe done)
-- [ ] Documentation site: quick start, configuration reference, security model, writing good cards
+- [x] Documentation site: quick start, configuration reference, security model, writing good cards
 
 ## Phase 6: Breadth
 

@@ -10,6 +10,10 @@ All notable changes to lights-out are documented here. The format follows
 - Egress allow-list (optional): `docker-compose.egress.yml` (also in `deploy/`) puts lights-out on a network without
   internet access, behind the new `lights-out egress-proxy`, which only tunnels HTTPS to Claude, GitHub, Trello, PyPI,
   npm and the hosts in `EGRESS_ALLOW`.
+- Documentation site (MkDocs Material): `mkdocs.yml`, pages under `docs/` (quick start, how it works,
+  configuration reference, security model, writing good cards, monitoring, evaluation, troubleshooting),
+  `docs.yml` building on PRs and deploying to GitHub Pages from `main`, and a `docs` extra. The README is
+  trimmed to an introduction and the quick start.
 - Deployment recipe for a small VPS (`deploy/`): Compose with the GHCR image and Caddy (automatic HTTPS, only
   `/webhooks/*` public, dashboard on localhost), plus a step-by-step guide.
 - GitHub webhooks (hosted mode): `POST /webhooks/github`, HMAC-verified with `GITHUB_WEBHOOK_SECRET`, wakes

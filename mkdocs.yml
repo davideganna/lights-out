@@ -1,0 +1,20 @@
+site_name: lights-out
+site_description: Develop your repository from Trello tickets.
+site_url: https://davideganna.github.io/lights-out/
+repo_url: https://github.com/davideganna/lights-out
+theme:
+  name: material
+markdown_extensions:
+  - admonition
+  - toc:
+      permalink: true
+nav:
+  - Home: index.md
+  - Quick start: quick-start.md
+  - How it works: how-it-works.md
+  - Configuration: configuration.md
+  - Security model: security.md
+  - Writing good cards: writing-cards.md
+  - Monitoring: monitoring.md
+  - Evaluation: evaluation.md
+  - Troubleshooting: troubleshooting.md
