@@ -1,6 +1,6 @@
 # Optional: restrict outbound traffic to an allow-list (needs Compose 2.24+).
 #   docker compose -f docker-compose.yml -f docker-compose.egress.yml up -d
-# See "Egress allow-list" in the main README. Caddy joins the sandbox network to reach the webhook port.
+# See "Egress allow-list" in docs/security.md. Caddy joins the sandbox network to reach the webhook port.
 services:
   lights-out:
     networks: [sandbox]
