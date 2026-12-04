@@ -71,8 +71,8 @@ it. Set it.
 
 ## Known limits
 
-- **No network egress filtering yet.** The container can reach any host, so a manipulated agent could send
-  code it can read to the internet. It is on the [roadmap](https://github.com/davideganna/lights-out/blob/main/ROADMAP.md).
+- **Network egress is not filtered by default.** The container can reach any host, so a manipulated agent could
+  send code it can read to the internet. Turn on the [egress allow-list](#egress-allow-list) to restrict it.
   Until then, run it on a host with a firewall you control, and use a token limited to the target
   repositories.
 - **The dashboard has no authentication.** Keep it on localhost.
