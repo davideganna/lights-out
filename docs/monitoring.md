@@ -29,11 +29,13 @@ the events and examples, and run `lights-out test-alert` to check the URL.
 The dashboard server answers `GET /healthz` with JSON:
 
 ```json
-{"status": "ok", "last_beat": "2026-01-01T12:00:00+00:00", "age_s": 12, "current_card": "20", "stage": "ci"}
+{"status": "ok", "last_beat": "2026-01-01T12:00:00+00:00", "age_s": 12, "current_card": "20", "stage": "ci",
+ "cards": [{"card": "20", "stage": "ci"}]}
 ```
 
 It returns HTTP 200 while the last sign of life is at most `HEALTH_STALE_S` seconds old (default 900) and HTTP
 503 with `"status": "stale"` otherwise. `current_card` and `stage` are `null` when idle.
+`cards` lists every card in progress (more than one with `MAX_PARALLEL_CARDS`); `current_card` is the oldest.
 
 What counts as a beat: each poll of the Queued list, each stage change, each poll while waiting for CI, and
 every 60 seconds while a card is being processed (so long agent calls stay alive).

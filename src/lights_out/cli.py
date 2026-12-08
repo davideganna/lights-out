@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import dataclasses
 import importlib.metadata
 import logging
 import os
@@ -73,23 +74,51 @@ def build(cfg: Config, provider: TokenProvider) -> tuple[Tracker, Store, Schedul
     alerter = Alerter(cfg.alert_webhook_url, cfg.alert_events)
     heartbeat = Heartbeat()
     ci_waiters = CIWaiters()
-    pipeline = Pipeline(
-        cfg,
-        tracker,
-        github_factory=_github_factory(provider, ci_waiters),
-        store=store,
-        agents_factory=lambda transcript_dir, budget, repo_cfg: ClaudeAgents(repo_cfg, transcript_dir, budget),
-        workspace_factory=lambda t, route: _workspace(cfg, t.id, route, provider),
-        alerter=alerter,
-        heartbeat=heartbeat,
-    )
+
+    def slot_pipeline(user: str) -> Pipeline:
+        slot_cfg = dataclasses.replace(cfg, agent_user=user)  # every slot has its own agent user
+        return Pipeline(
+            slot_cfg,
+            tracker,
+            github_factory=_github_factory(provider, ci_waiters),
+            store=store,
+            agents_factory=lambda transcript_dir, budget, repo_cfg: ClaudeAgents(repo_cfg, transcript_dir, budget),
+            workspace_factory=lambda t, route: _workspace(slot_cfg, t.id, route, provider),
+            alerter=alerter,
+            heartbeat=heartbeat,
+        )
+
+    pipelines = [slot_pipeline(user) for user in cfg.agent_users()]
+    pipeline = pipelines[0]
     watcher = PRWatcher(
         cfg, tracker, store, _github_factory(provider, ci_waiters), revise=pipeline.revise, alerter=alerter
     )
     scheduler = Scheduler(
-        cfg, tracker, store, pipeline, heartbeat, alerter=alerter, pr_watcher=watcher, ci_waiters=ci_waiters
+        cfg,
+        tracker,
+        store,
+        pipeline,
+        heartbeat,
+        alerter=alerter,
+        pr_watcher=watcher,
+        ci_waiters=ci_waiters,
+        pipelines=pipelines,
     )
     return tracker, store, scheduler
+
+
+def missing_agent_users(cfg: Config) -> list[str]:
+    """Agent users that MAX_PARALLEL_CARDS needs but this system doesn't have."""
+    import pwd
+
+    missing = []
+    for user in cfg.agent_users():
+        try:
+            if user:
+                pwd.getpwnam(user)
+        except KeyError:
+            missing.append(user)
+    return missing
 
 
 def _targets(cfg: Config) -> list[tuple[str, str]]:
@@ -551,6 +580,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command in ("run", "run-once") and not _set_bot_author(cfg, provider):
+        return 2
+    if args.command in ("run", "run-once") and (missing := missing_agent_users(cfg)):
+        print(
+            f"Configuration error: MAX_PARALLEL_CARDS={cfg.max_parallel_cards} needs the users {', '.join(missing)}",
+            file=sys.stderr,
+        )
         return 2
     tracker, store, scheduler = build(cfg, provider)
     if args.command == "report":

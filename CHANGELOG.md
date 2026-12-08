@@ -7,6 +7,10 @@ All notable changes to lights-out are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Parallel cards: `MAX_PARALLEL_CARDS` (default `1`, at most `8`) processes up to that many cards at once, each in its
+  own thread with its own agent user (`agent`, `agent2`, …; the image now creates eight) and a workspace only that
+  user can read. The daily budget reserves `MAX_TICKET_USD` for each running card. `/healthz` gains a `cards` list.
+  `run` exits with a config error if an agent user is missing.
 - Egress allow-list (optional): `docker-compose.egress.yml` (also in `deploy/`) puts lights-out on a network without
   internet access, behind the new `lights-out egress-proxy`, which only tunnels HTTPS to Claude, GitHub, Trello, PyPI,
   npm and the hosts in `EGRESS_ALLOW`.

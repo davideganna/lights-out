@@ -83,6 +83,8 @@ human_review_paths:
 
 # --- Queue watching
 poll_seconds: 15
+# Cards processed at the same time (1-8), each as its own agent user and workspace; the daily budget is shared.
+max_parallel_cards: 1
 health_stale_s: 900
 pr_poll_seconds: 120
 

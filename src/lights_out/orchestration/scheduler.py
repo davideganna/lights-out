@@ -3,8 +3,10 @@
 By default the watcher polls the Queued column every POLL_SECONDS (default 15 s):
 one cheap API call per poll, nothing exposed to the internet. Optionally (hosted
 mode) the webhook listener calls `Scheduler.wake()` so a board change is seen
-immediately; polling stays as the fallback. Cards are processed one at a time,
-top first.
+immediately; polling stays as the fallback. Cards are processed top first, one at
+a time, or with MAX_PARALLEL_CARDS > 1 up to that many at once: each in its own
+thread and event loop (the pipeline has blocking stages), with its own Pipeline
+whose agent user and workspace no other card shares.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ import re
 import signal
 import sys
 import threading
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +52,7 @@ class Scheduler:
         *,
         pr_watcher: PRWatcher | None = None,
         ci_waiters=None,
+        pipelines: list[Pipeline] | None = None,
     ):
         self.ci_waiters = ci_waiters
         self.alerter = alerter or NullAlerter()
@@ -59,6 +62,8 @@ class Scheduler:
         self.tracker = tracker
         self.store = store
         self.pipeline = pipeline
+        # One pipeline per parallel slot (slot 0 is `pipeline`, which also runs PR revisions).
+        self.pipelines = pipelines or [pipeline]
         self.heartbeat = heartbeat if heartbeat is not None else Heartbeat()
         self.stop = threading.Event()  # set by run_until_signal: finish the current card, take no more
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -105,8 +110,10 @@ class Scheduler:
             log.exception("Could not report the interrupted revision of %s", pr_url)
         write_reports(self.store, self.cfg.reports_dir, run.day, runs_dir=self.cfg.runs_dir)
 
-    def next_card(self, day: str):
+    def next_card(self, day: str, busy: set[str] = frozenset()):
         for card in self.tracker.cards_in(self.cfg.lists.ready):
+            if card.id in busy:  # being processed already (it stays in Queued until triage)
+                continue
             if self.store.attempts(card.id, day) < MAX_ATTEMPTS_PER_DAY:
                 return card
             if card.id not in self._skipped:
@@ -122,20 +129,34 @@ class Scheduler:
     def budget_left(self, day: str) -> float:
         return self.cfg.max_day_usd - self.store.day_cost(day)
 
+    def _affordable(self, day: str, reserved: float = 0.0) -> float | None:
+        """The budget left for a new card (after what running cards may still spend), or None if too little."""
+        left = self.budget_left(day) - reserved
+        if left >= 0.5:
+            return left
+        if self.budget_left(day) >= 0.5:
+            return None  # the running cards hold the rest; wait for one to finish
+        log.info("Daily budget of $%.2f reached; queued cards wait until tomorrow", self.cfg.max_day_usd)
+        if self._budget_alerted_day != day:
+            self._budget_alerted_day = day
+            self.alerter.send(
+                "budget",
+                f"lights-out: daily budget of ${self.cfg.max_day_usd:.2f} (MAX_DAY_USD) reached; "
+                "queued cards wait until tomorrow.",
+            )
+        return None
+
+    def _ticket_cap(self) -> float:
+        """The most one card may spend, over every repository's MAX_TICKET_USD."""
+        repos = {*self.cfg.repo_labels.values(), self.cfg.default_repo} - {""}
+        return max([self.cfg.max_ticket_usd, *(self.cfg.for_repo(r).max_ticket_usd for r in repos)])
+
     async def work_once(self) -> bool:
         """Process the next queued card. Returns False when there is nothing (affordable) to do."""
         self.heartbeat.beat()
         day = today()
-        left = self.budget_left(day)
-        if left < 0.5:
-            log.info("Daily budget of $%.2f reached; queued cards wait until tomorrow", self.cfg.max_day_usd)
-            if self._budget_alerted_day != day:
-                self._budget_alerted_day = day
-                self.alerter.send(
-                    "budget",
-                    f"lights-out: daily budget of ${self.cfg.max_day_usd:.2f} (MAX_DAY_USD) reached; "
-                    "queued cards wait until tomorrow.",
-                )
+        left = self._affordable(day)
+        if left is None:
             return False
         card = self.next_card(day)
         if card is None:
@@ -186,6 +207,14 @@ class Scheduler:
             pass
         self._wake.clear()
 
+    def _alert_error(self, where: str, e: BaseException | None = None) -> None:
+        e = e if e is not None else sys.exc_info()[1]
+        lines = str(e).strip().splitlines()
+        self.alerter.send(
+            "error",
+            f"lights-out: unexpected error in {where}: {type(e).__name__}: {lines[0] if lines else ''}",
+        )
+
     async def run_forever(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._wake = asyncio.Event()
@@ -195,18 +224,15 @@ class Scheduler:
         log.info("Watching '%s' every %ds", self.cfg.lists.ready, self.cfg.poll_seconds)
         self.alerter.send("lifecycle", f"lights-out: service started, watching '{self.cfg.lists.ready}'.")
         try:
+            if len(self.pipelines) > 1:
+                await self._run_parallel()
+                return
             while not self.stop.is_set():
                 try:
                     worked = await self.work_once()
                 except Exception:  # noqa: BLE001 - keep the watcher alive (e.g. a Trello outage)
                     log.exception("Watcher error")
-                    e = sys.exc_info()[1]
-                    lines = str(e).strip().splitlines()
-                    self.alerter.send(
-                        "error",
-                        f"lights-out: unexpected error in the scheduler loop: {type(e).__name__}: "
-                        f"{lines[0] if lines else ''}",
-                    )
+                    self._alert_error("the scheduler loop")
                     worked = False
                 if not worked and self.pr_watcher is not None and not self.stop.is_set():
                     try:
@@ -218,6 +244,109 @@ class Scheduler:
         finally:
             if self.stop.is_set():
                 self.alerter.send("lifecycle", "lights-out: service stopping (shutdown requested).")
+
+    async def _run_parallel(self) -> None:
+        """Keep up to len(self.pipelines) cards in progress. On stop, finish the running cards and take no
+        more; on cancellation (SIGTERM), cancel them too, as the sequential loop does with its one card."""
+        workers: dict[int, CardWorker] = {}  # slot -> worker
+        try:
+            while not self.stop.is_set() or workers:
+                self.heartbeat.beat()
+                for slot, worker in list(workers.items()):
+                    if not worker.thread.is_alive():
+                        del workers[slot]
+                        self._finished(worker)
+                if not self.stop.is_set():
+                    try:
+                        self._fill(workers)
+                    except Exception:  # noqa: BLE001 - keep the watcher alive (e.g. a Trello outage)
+                        log.exception("Watcher error")
+                        self._alert_error("the scheduler loop")
+                if not workers and self.pr_watcher is not None and not self.stop.is_set():
+                    try:
+                        await self.pr_watcher.maybe_check()  # no card in progress: follow up on held PRs
+                    except Exception:  # noqa: BLE001 - a follow-up problem must not stop the queue watcher
+                        log.exception("PR follow-up error")
+                if workers or not self.stop.is_set():
+                    await self._idle()  # a finished card wakes it
+        except asyncio.CancelledError:
+            for worker in workers.values():
+                worker.cancel()
+            for worker in workers.values():
+                await asyncio.to_thread(worker.thread.join)
+                self._finished(worker)
+            raise
+
+    def _fill(self, workers: dict[int, CardWorker]) -> None:
+        day = today()
+        while len(workers) < len(self.pipelines):
+            left = self._affordable(day, reserved=sum(w.budget_usd for w in workers.values()))
+            if left is None:
+                return
+            card = self.next_card(day, busy={w.card.id for w in workers.values()})
+            if card is None:
+                return
+            slot = next(i for i in range(len(self.pipelines)) if i not in workers)
+            budget = min(left, self._ticket_cap())
+            log.info("Picked up card #%s (slot %d): %s", card.short_id, slot + 1, card.title)
+            worker = CardWorker(self.pipelines[slot].process(card, day, budget_usd=budget), card, budget, self.wake)
+            workers[slot] = worker
+            worker.start()
+
+    def _finished(self, worker: CardWorker) -> None:
+        if worker.error is not None:
+            log.error("Card #%s: %s", worker.card.short_id, worker.error, exc_info=worker.error)
+            self._alert_error(f"card #{worker.card.short_id}", worker.error)
+        elif worker.outcome is not None:
+            log.info("Card #%s → %s", worker.card.short_id, worker.outcome.status)
+        write_reports(self.store, self.cfg.reports_dir, today(), runs_dir=self.cfg.runs_dir)
+
+
+class CardWorker:
+    """Runs one card's pipeline in its own thread and event loop, so blocking stages (checks, CI waits)
+    of one card don't hold up the others."""
+
+    def __init__(self, coro: Coroutine[Any, Any, Any], card, budget_usd: float, on_done: Callable[[], None]):
+        self.card = card
+        self.budget_usd = budget_usd  # reserved from the daily budget while the card runs
+        self.outcome = None
+        self.error: BaseException | None = None
+        self._coro = coro
+        self._on_done = on_done
+        self._lock = threading.Lock()
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._task: asyncio.Task | None = None
+        self._cancelled = False
+        self.thread = threading.Thread(target=self._run, name=f"card-{card.short_id}", daemon=True)
+
+    def start(self) -> None:
+        self.thread.start()
+
+    def cancel(self) -> None:
+        """Cancel the card at its next await (the pipeline puts it back in the queue). Safe from any thread."""
+        with self._lock:
+            self._cancelled = True
+            if self._loop is not None and self._task is not None:
+                self._loop.call_soon_threadsafe(self._task.cancel)
+
+    def _run(self) -> None:
+        loop = asyncio.new_event_loop()
+        try:
+            with self._lock:
+                self._loop, self._task = loop, loop.create_task(self._coro)
+                if self._cancelled:
+                    self._task.cancel()
+            try:
+                self.outcome = loop.run_until_complete(self._task)
+            except asyncio.CancelledError:
+                pass
+            except BaseException as e:  # noqa: BLE001 - reported by the scheduler
+                self.error = e
+        finally:
+            with self._lock:
+                self._loop = None
+            loop.close()
+            self._on_done()
 
 
 async def run_until_signal(

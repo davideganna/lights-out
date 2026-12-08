@@ -68,5 +68,6 @@ The phases are in priority order. Each item is a candidate ticket.
 ## Phase 6: Breadth
 
 - [x] Jira adapter (the tracker is already isolated in one module)
-- [ ] Parallel cards, each in its own container
-- [ ] More toolchains in the agent image, or a per-repository image
+- [x] Parallel cards (`MAX_PARALLEL_CARDS`): each card in its own thread, agent user and workspace in the one
+      container, so no Docker socket is needed
+- [x] Toolchains: Python and Node.js in the agent image cover the repositories in use; extend the image for others

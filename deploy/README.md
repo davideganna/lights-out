@@ -127,7 +127,7 @@ Then open <http://localhost:8080>.
 
 ## 10. Upgrade
 
-First make sure no card is in progress: `current_card` must be `null` in `/healthz` (or on the dashboard).
+First make sure no card is in progress: `current_card` must be `null` (and `cards` empty) in `/healthz` (or on the dashboard).
 
 ```bash
 curl -fsS http://127.0.0.1:8080/healthz

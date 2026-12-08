@@ -885,7 +885,7 @@ async def test_pipeline_records_stages_and_clears_work(cfg, origin):
     assert out.status == "merged", out.error
     stages = [s for c, s in hb.work if c == "12"]
     assert stages[0] == "start" and "triage" in stages and "ci" in stages
-    assert hb.work[-1] == (None, None)
+    assert hb.work[-1] == ("12", None)
     assert gh.on_poll is not None
     before = hb.beats
     gh.on_poll()

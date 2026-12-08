@@ -1,5 +1,11 @@
 #!/bin/sh
 # The orchestrator runs as root (it alone holds the GitHub/Trello tokens).
-# Claude Code, and every command it runs, runs as the unprivileged `agent` user,
-# which cannot read root's environment or files.
-exec setpriv --reuid=agent --regid=agent --init-groups -- /usr/local/bin/claude "$@"
+# Claude Code, and every command it runs, runs as an unprivileged agent user
+# (agent, or agent2, agent3, ... for parallel cards), which cannot read root's
+# environment or files.
+user="${LIGHTS_OUT_AGENT_USER:-agent}"
+case "$user" in
+  agent | agent[2-9]) ;;
+  *) echo "claude-as-agent: refusing to run as '$user'" >&2; exit 1 ;;
+esac
+exec setpriv --reuid="$user" --regid="$user" --init-groups -- /usr/local/bin/claude "$@"

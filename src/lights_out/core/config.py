@@ -214,6 +214,8 @@ class Config:
 
     # How often to check the Queued column for new cards
     poll_seconds: int = 15
+    # Cards processed at the same time, each as its own agent user (agent, agent2, ...) in its own workspace
+    max_parallel_cards: int = 1
     health_stale_s: int = 900
     # How often to look at open PRs that were left for a human (merge command, merged or closed by hand)
     pr_poll_seconds: int = 120
@@ -273,6 +275,13 @@ class Config:
             "reviewer": f"{self.reviewer_model}/{self.reviewer_effort or 'default'}",
         }
 
+    def agent_users(self) -> list[str]:
+        """The OS user of each parallel slot: AGENT_USER, then AGENT_USER2, AGENT_USER3, ... (all empty without one)."""
+        n = self.max_parallel_cards
+        if not self.agent_user:
+            return [""] * n
+        return [self.agent_user] + [f"{self.agent_user}{i}" for i in range(2, n + 1)]
+
     def for_repo(self, repo: str) -> Config:
         """This config with the repository's overrides applied (self if it has none)."""
         overrides = self.repo_overrides.get(repo)
@@ -307,6 +316,10 @@ class Config:
             values["jira_base_url"] = base
             values["jira_email"] = str(values["jira_email"]).strip()
             values["jira_project_key"] = str(values["jira_project_key"]).strip()
+        if not 1 <= values["max_parallel_cards"] <= MAX_PARALLEL_CARDS:
+            raise ConfigError(
+                f"MAX_PARALLEL_CARDS must be between 1 and {MAX_PARALLEL_CARDS}, got {values['max_parallel_cards']}"
+            )
         app_id = _get("GITHUB_APP_ID").strip()
         key_file = _get("GITHUB_APP_PRIVATE_KEY_FILE").strip()
         if bool(app_id) != bool(key_file):
@@ -397,6 +410,9 @@ FILE_SECRET_KEYS = (
 
 # (key, default, kind) for every non-secret setting except `lists` and `repos`. The environment
 # variable is key.upper().
+# The Docker image creates this many agent users (agent, agent2, ...).
+MAX_PARALLEL_CARDS = 8
+
 _SETTINGS: tuple[tuple[str, object, str], ...] = (
     ("tracker", "trello", "str"),
     ("trello_board_id", "", "str"),
@@ -428,6 +444,7 @@ _SETTINGS: tuple[tuple[str, object, str], ...] = (
     ("human_review_paths", list(DEFAULT_HUMAN_REVIEW_PATHS), "patterns"),
     ("max_auto_merge_lines", 400, "int"),
     ("poll_seconds", 15, "int"),
+    ("max_parallel_cards", 1, "int"),
     ("health_stale_s", 900, "int"),
     ("pr_poll_seconds", 120, "int"),
     ("data_dir", Path("/data"), "path"),

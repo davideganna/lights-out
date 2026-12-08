@@ -106,6 +106,7 @@ class Workspace:
     def _hand_to_agent(self) -> None:
         if self.agent_user:
             subprocess.run(["chown", "-R", f"{self.agent_user}:{self.agent_user}", str(self.path)], check=True)
+            self.path.chmod(0o700)  # agents of other parallel cards can't read or change it
 
     def kill_agent_processes(self) -> None:
         """Stop anything the agent left running (dev servers, watchers) before we push."""

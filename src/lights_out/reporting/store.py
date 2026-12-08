@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import functools
 import sqlite3
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -85,7 +87,9 @@ class Run:
 
 class Store:
     def __init__(self, path: Path):
-        self._db = sqlite3.connect(path)
+        # Parallel cards run in their own threads: they share this connection, one call at a time.
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(path, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(SCHEMA)
         columns = {row[1] for row in self._db.execute("PRAGMA table_info(runs)")}
@@ -216,3 +220,17 @@ class Store:
 
     def _rows(self, sql: str, params: tuple = ()) -> list[Run]:
         return [Run(**dict(r)) for r in self._db.execute(sql, params)]
+
+
+def _locked(method):
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
+
+
+for _name, _method in list(vars(Store).items()):
+    if callable(_method) and not _name.startswith("__"):
+        setattr(Store, _name, _locked(_method))
