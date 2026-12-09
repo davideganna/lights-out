@@ -9,7 +9,8 @@ COPY --from=node:22-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
  && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
-RUN useradd --create-home --shell /bin/bash agent \
+# agent runs the agents and checks; agent2..agent8 are for parallel cards (MAX_PARALLEL_CARDS).
+RUN for u in agent agent2 agent3 agent4 agent5 agent6 agent7 agent8; do useradd --create-home --shell /bin/bash "$u"; done \
  && git config --system safe.directory '*'
 
 WORKDIR /app

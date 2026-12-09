@@ -18,24 +18,30 @@ class Heartbeat:
         self._clock = clock
         self._lock = threading.Lock()
         self._last = clock()  # a fresh process counts as alive
-        self._card: str | None = None
-        self._stage: str | None = None
+        self._work: dict[str, str] = {}  # card -> stage, in the order the cards started
 
     def beat(self) -> None:
         with self._lock:
             self._last = self._clock()
 
     def set_work(self, card: str | None, stage: str | None) -> None:
+        """Record a card's stage; stage None forgets that card, card None forgets every card."""
         with self._lock:
-            self._card, self._stage = card, stage
+            if card is None:
+                self._work.clear()
+            elif stage is None:
+                self._work.pop(card, None)
+            else:
+                self._work[card] = stage
             self._last = self._clock()
 
-    def clear_work(self) -> None:
-        self.set_work(None, None)
+    def clear_work(self, card: str | None = None) -> None:
+        self.set_work(card, None)
 
     def snapshot(self, stale_s: int) -> tuple[int, dict]:
         with self._lock:
-            last, card, stage = self._last, self._card, self._stage
+            last, work = self._last, list(self._work.items())
+        card, stage = work[0] if work else (None, None)
         age = int(self._clock() - last)
         ok = age <= stale_s
         return (200 if ok else 503), {
@@ -44,4 +50,5 @@ class Heartbeat:
             "age_s": age,
             "current_card": card,
             "stage": stage,
+            "cards": [{"card": c, "stage": s} for c, s in work],
         }

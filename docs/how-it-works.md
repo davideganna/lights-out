@@ -50,6 +50,20 @@ By default lights-out polls the Queued column every `POLL_SECONDS` (15). Polling
 exposes nothing. If you host it publicly, webhooks can wake it immediately; see
 [Webhooks](configuration.md#webhooks-hosted-mode).
 
+## Parallel cards
+
+By default cards are handled one at a time. With `MAX_PARALLEL_CARDS` set to 2–8, up to that many run at once,
+top first. Each card gets its own agent user (`agent`, `agent2`, …, created by the Docker image) and its own
+workspace that the other cards' agents can't read, so one card's checks can't touch another's files.
+
+- The daily budget is shared: a new card starts only if `MAX_DAY_USD`, minus today's spend and the most the
+  running cards may still spend (`MAX_TICKET_USD` each), leaves enough.
+- Cards are still independent: two cards that change the same files may conflict. The second one to merge rebases
+  onto the first (see the merge policy below), and a conflict it can't resolve fails the card.
+- Held PRs are followed up, and PR revisions run, only while no card is in progress.
+- `run-once` still handles one card at a time.
+- Each running card shows in `/healthz` (see [Monitoring](monitoring.md#healthz)).
+
 ## Budgets and attempts
 
 - `MAX_TICKET_USD` per card, enforced across all agent calls, and `MAX_DAY_USD` per day.

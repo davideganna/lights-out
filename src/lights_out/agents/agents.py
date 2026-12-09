@@ -47,6 +47,7 @@ def _process_settings(cfg: Config) -> tuple[dict[str, str], str | None]:
     cli_path = None
     if cfg.agent_user:
         env["HOME"] = f"/home/{cfg.agent_user}"
+        env["LIGHTS_OUT_AGENT_USER"] = cfg.agent_user  # read by the wrapper: each parallel card has its own user
         cli_path = AGENT_CLI_WRAPPER
     return env, cli_path
 

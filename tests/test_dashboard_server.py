@@ -134,7 +134,7 @@ def test_healthz(tmp_path):
         status, ctype, body = get("/healthz")
         data = json.loads(body)
         assert status == 200 and ctype == "application/json"
-        assert set(data) == {"status", "last_beat", "age_s", "current_card", "stage"}
+        assert set(data) == {"status", "last_beat", "age_s", "current_card", "stage", "cards"}
         assert data["status"] == "ok" and data["current_card"] == "12" and data["stage"] == "triage"
         assert get("/healthz?x=1")[0] == 200
         assert get("/healthz", "HEAD")[0] == 200

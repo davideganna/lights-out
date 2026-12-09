@@ -239,7 +239,7 @@ class Pipeline:
             ticker.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await ticker
-            self.heartbeat.clear_work()
+            self.heartbeat.clear_work(stub.short_id)
             if ws is not None:
                 ws.kill_agent_processes()
 
@@ -390,7 +390,7 @@ class Pipeline:
             ticker.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await ticker
-            self.heartbeat.clear_work()
+            self.heartbeat.clear_work(run.card_short_id)
             if ws is not None:
                 ws.kill_agent_processes()
 

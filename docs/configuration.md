@@ -195,6 +195,7 @@ never sees it. A failed alert is logged as a warning and never fails a card.
 | Name | Default | Description | Secret |
 |---|---|---|---|
 | `POLL_SECONDS` | `15` | How often to check the ready column. | no |
+| `MAX_PARALLEL_CARDS` | `1` | Cards processed at the same time, 1 to 8. See [Parallel cards](how-it-works.md#parallel-cards). | no |
 | `DATA_DIR` | `/data` | Where the database, workspaces, reports and run logs live. | no |
 | `AGENT_USER` | empty | OS user that runs Claude and the checks (set to `agent` by the Docker image). | no |
 | `REPORT_PORT` | `8080` | Port of the dashboard and `/healthz`. | no |
