@@ -27,7 +27,9 @@ lights-out eval-report RESULTS [RESULTS ...] [--baseline BASELINE] [--markdown O
 
 ## In CI
 
-Published results: [`eval/RESULTS.md`](https://github.com/davideganna/lights-out/blob/main/eval/RESULTS.md).
+No results are published yet. To publish a run, download its `eval-results` artifact, run `lights-out eval-report` with
+`--markdown eval/RESULTS.md` and commit that file. To make the run the baseline, copy its `results.json` to
+`eval/baseline.json`. CI never pushes to the repository.
 
 - **Manually:** Actions → Eval → Run workflow, with the inputs `tasks`, `repeat` and `max_usd`.
 - **`run-eval` label:** on same-repository PRs that change `src/lights_out/agents/` or

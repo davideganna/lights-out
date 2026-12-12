@@ -29,7 +29,7 @@ lists:
   done: Done
 tracker: trello  # trello or jira
 trello_board_id: ''
-# Jira Cloud (tracker: jira); JIRA_API_TOKEN goes in .env. See README "Using Jira".
+# Jira Cloud (tracker: jira); JIRA_API_TOKEN goes in .env. See docs/configuration.md "Using Jira".
 jira_base_url: ''
 jira_email: ''
 jira_project_key: ''

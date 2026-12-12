@@ -6,6 +6,12 @@ All notable changes to lights-out are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- New README: badges, a dashboard screenshot and a diagram of the flow. The module table moved to `CONTRIBUTING.md`.
+
+### Removed
+- `ROADMAP.md` (every item is done) and the placeholder `eval/RESULTS.md`.
+
 ## [0.1.0] - 2026-12-12
 
 First public release (beta). It is the first version published as an image, so this section covers everything since
