@@ -6,14 +6,17 @@ developers who want to hand off PR-sized tickets: write a card, move it to *Queu
 comment on the card. It polls your board, so it needs no public URL, and it ships a local dashboard
 (<http://localhost:8080/>) showing what the agent is doing and how well.
 
+> **Status: beta.** Start with a repository you can afford to experiment on, protect its `main` branch
+> ([how](docs/security.md#branch-protection)) and keep the budgets low. No evaluation results are published yet.
+
 ## Quickstart
 
 You need Docker Compose 2.24 or newer, a Trello board (or a Jira Cloud project, see
 [Using Jira](docs/configuration.md#using-jira)), a GitHub token, and a Claude credential
-(`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`).
+(`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`). The commands work in bash, zsh and PowerShell.
 
-1. `docker compose build`
-2. `docker compose run --rm -it -v "$PWD:/out" lights-out init --out /out` walks you through the setup and
+1. `git clone https://github.com/davideganna/lights-out.git`, then `cd lights-out` and `docker compose pull`
+2. `docker compose run --rm -it -v "${PWD}:/out" lights-out init --out /out` walks you through the setup and
    writes `.env` (secrets) and `lights-out.yaml` (everything else).
 3. In `docker-compose.yml`, uncomment the `./lights-out.yaml:/app/lights-out.yaml:ro` line.
 4. `docker compose run --rm lights-out doctor`
@@ -51,6 +54,10 @@ them locally run `pip install ".[docs]" && mkdocs serve` (or `mkdocs build --str
 - [Writing good cards](docs/writing-cards.md)
 - [Monitoring](docs/monitoring.md), [Evaluation](docs/evaluation.md), [Troubleshooting](docs/troubleshooting.md)
 - Deploying on a small VPS: [deploy/README.md](deploy/README.md)
+
+## Contributing and security reports
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Layout
 

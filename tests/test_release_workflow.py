@@ -1,4 +1,5 @@
 import re
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -58,6 +59,11 @@ def test_compose_has_image_and_build():
     svc = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]["lights-out"]
     assert svc["build"] == "."
     assert svc["image"] == "ghcr.io/davideganna/lights-out:latest"
+
+
+def test_current_version_has_release_notes():
+    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    assert f"\n## [{version}] - " in (ROOT / "CHANGELOG.md").read_text()
 
 
 def test_releasing_doc_exists():

@@ -6,7 +6,26 @@ All notable changes to lights-out are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-12
+
+First public release (beta). It is the first version published as an image, so this section covers everything since
+the project began; entries marked **Breaking** only matter if you ran it from source before.
+
+In short: Trello or Jira Cloud tickets become reviewed, CI-green, squash-merged GitHub pull requests; guided setup
+with `lights-out init`; a merge policy that holds risky changes for a human; budgets; an optional egress allow-list;
+a local dashboard; and an evaluation suite. Parallel cards (`MAX_PARALLEL_CARDS`) are experimental, and no evaluation
+results are published yet.
+
 ### Added
+- Trello adapter: picks cards from a queue column within ~15 s and moves them through
+  Triaged → In Progress → Verifying → Reviewing → PR Opened → Done (or Needs Info / Failed).
+- Agent pipeline on the Claude Agent SDK: triage and planning (Opus), implementation (Sonnet),
+  `make check` with fix loop, independent review (Opus) with revision loop.
+- GitHub delivery: branch push, pull request, CI wait, squash auto-merge when CI is green.
+- Safety: orchestrator holds the tokens; the agent and checks run as an unprivileged user;
+  pushes only to `agent/*` branches; per-ticket and per-day budgets; crash recovery.
+- `bootstrap` command that gives an empty target repository CI, a Makefile and agent conventions.
+- Daily HTML activity report served on port 8080.
 - Parallel cards: `MAX_PARALLEL_CARDS` (default `1`, at most `8`) processes up to that many cards at once, each in its
   own thread with its own agent user (`agent`, `agent2`, …; the image now creates eight) and a workspace only that
   user can read. The daily budget reserves `MAX_TICKET_USD` for each running card. `/healthz` gains a `cards` list.
@@ -29,20 +48,6 @@ All notable changes to lights-out are documented here. The format follows
   `JIRA_API_TOKEN`, `JIRA_PROJECT_KEY` and optional `JIRA_JQL`. Stages map to status names, issues move by
   workflow transition, and `doctor` / `setup-board` check the project's statuses. See README "Using Jira".
 - `TrackerError`, the common base of `TrelloError` and `JiraError`.
-
-### Changed
-- README reorganised: pitch, quickstart, card lifecycle, table of contents and a commands table; advanced topics
-  moved after setup and usage.
-- Branch names use the lower-cased ticket id (`agent/lo-12-...` for Jira keys; Trello branches are unchanged).
-- Internal tracker interface: the pipeline, scheduler, PR watcher and CLI use a `Tracker` protocol
-  (`core/tracker.py`) built by `make_tracker`. New setting `TRACKER` (default and only value: `trello`).
-  No behaviour change.
-- Dashboard redesign: dark-first theme (light still available), sticky top bar with live status, a
-  "Running now" strip for cards in progress, KPI tiles with icons and delta badges, Chart/Table switches,
-  status badges with SVG icons, an expandable runs table and a layout that fits phones. Still a single
-  self-contained page with no network assets.
-
-### Added
 - Releases: pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`. It checks the tag against the version in
   `pyproject.toml`, runs `make check`, pushes an amd64 and arm64 image to `ghcr.io/<owner>/lights-out` tagged
   `<version>`, `<major>.<minor>` and `latest`, and creates a GitHub Release with that version's CHANGELOG section
@@ -135,16 +140,6 @@ All notable changes to lights-out are documented here. The format follows
   or exceeds `MAX_AUTO_MERGE_LINES` changed lines (default 400; `0` disables) is no longer merged
   automatically. The PR body gets a "Needs human approval" section, the PR and card get a comment with the
   reasons, and the run ends as `pr_open`. An empty `HUMAN_REVIEW_PATHS` disables path holds.
-
-### Security
-- `docker-compose.yml` publishes the dashboard port on `127.0.0.1` only; the README warns that it has no login.
-
-### Fixed
-- Dashboard: Interrupted (violet) and Declined (gray) no longer share a colour; Running moved to teal so it
-  stays distinct from Interrupted. Red remains reserved for Failed. All pairs checked for colour-blind and
-  normal-vision separation in light and dark mode.
-
-### Added
 - Deterministic risk flags: the diff is scanned for deleted tests, removed test definitions, added skip/xfail
   markers, CI or Makefile changes, added lint suppressions and lowered coverage thresholds. The reviewer gets
   them in a "Risk flags" section and must treat each as blocking unless the ticket asks for that change; the
@@ -172,8 +167,20 @@ All notable changes to lights-out are documented here. The format follows
   valid labels (or to the optional `DEFAULT_REPO`). `setup-board` creates the labels, `doctor` checks
   push access to every repository, `bootstrap` takes the target label, and the report shows each card's
   repository.
+- MIT license, this changelog, and the roadmap (`ROADMAP.md`).
+- `SECURITY.md` and `CONTRIBUTING.md`.
 
 ### Changed
+- README reorganised: pitch, quickstart, card lifecycle, table of contents and a commands table; advanced topics
+  moved after setup and usage.
+- Branch names use the lower-cased ticket id (`agent/lo-12-...` for Jira keys; Trello branches are unchanged).
+- Internal tracker interface: the pipeline, scheduler, PR watcher and CLI use a `Tracker` protocol
+  (`core/tracker.py`) built by `make_tracker`. New setting `TRACKER` (default and only value: `trello`).
+  No behaviour change.
+- Dashboard redesign: dark-first theme (light still available), sticky top bar with live status, a
+  "Running now" strip for cards in progress, KPI tiles with icons and delta badges, Chart/Table switches,
+  status badges with SVG icons, an expandable runs table and a layout that fits phones. Still a single
+  self-contained page with no network assets.
 - Grouped modules into `core/`, `integrations/`, `agents/`, `orchestration/` and `reporting/`.
   `Dockerfile.test` moved to `docker/`.
 - **Breaking:** the old top-level import paths (e.g. `lights_out.pipeline`,
@@ -183,22 +190,17 @@ All notable changes to lights-out are documented here. The format follows
   refuses to start with the old variable and explains the change.
 - Renamed the package from `ticket_agent` to `lights_out` and the command to `lights-out`.
 - `make check` and CI now lint (ruff) and test lights-out itself; CI also builds the Docker image.
+- `lights-out init` no longer accepts an empty member allow-list: opening the board to everyone takes an explicit
+  `anyone`.
+- The quick start uses the published image and starts with `git clone`; its commands also work in PowerShell.
 
 ### Removed
 - The sample app (`src/app`, `tests/test_smoke.py`) that an early run generated in this repository.
 
-### Added
-- MIT license, this changelog, and the roadmap (`ROADMAP.md`).
+### Fixed
+- Dashboard: Interrupted (violet) and Declined (gray) no longer share a colour; Running moved to teal so it
+  stays distinct from Interrupted. Red remains reserved for Failed. All pairs checked for colour-blind and
+  normal-vision separation in light and dark mode.
 
-## [0.1.0] - 2026-11-22
-
-### Added
-- Trello adapter: picks cards from a queue column within ~15 s and moves them through
-  Triaged → In Progress → Verifying → Reviewing → PR Opened → Done (or Needs Info / Failed).
-- Agent pipeline on the Claude Agent SDK: triage and planning (Opus), implementation (Sonnet),
-  `make check` with fix loop, independent review (Opus) with revision loop.
-- GitHub delivery: branch push, pull request, CI wait, squash auto-merge when CI is green.
-- Safety: orchestrator holds the tokens; the agent and checks run as an unprivileged user;
-  pushes only to `agent/*` branches; per-ticket and per-day budgets; crash recovery.
-- `bootstrap` command that gives an empty target repository CI, a Makefile and agent conventions.
-- Daily HTML activity report served on port 8080.
+### Security
+- `docker-compose.yml` publishes the dashboard port on `127.0.0.1` only; the README warns that it has no login.

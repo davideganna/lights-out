@@ -98,6 +98,21 @@ def test_docs_dependencies_stay_out_of_the_runtime_image():
     assert "[docs]" not in dockerfile and "mkdocs" not in dockerfile
 
 
+def test_install_steps_start_with_a_clone_and_work_in_powershell():
+    for path in (ROOT / "README.md", DOCS / "quick-start.md"):
+        text = path.read_text()
+        assert "git clone https://github.com/davideganna/lights-out" in text, path
+        assert "${PWD}:/out" in text, path
+        assert "$PWD:/out" not in text, path  # PowerShell reads `$PWD:` as a drive
+
+
+def test_community_files_exist_and_are_linked():
+    readme = (ROOT / "README.md").read_text()
+    for name in ("SECURITY.md", "CONTRIBUTING.md"):
+        assert (ROOT / name).is_file()
+        assert f"({name})" in readme
+
+
 def test_readme_links_to_the_site_and_does_not_duplicate_pages():
     readme = (ROOT / "README.md").read_text()
     assert SITE_URL in readme or "docs/" in readme

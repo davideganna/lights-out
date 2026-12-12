@@ -52,6 +52,8 @@ exposes nothing. If you host it publicly, webhooks can wake it immediately; see
 
 ## Parallel cards
 
+**Experimental:** this is covered by automated tests but has little real-world use yet.
+
 By default cards are handled one at a time. With `MAX_PARALLEL_CARDS` set to 2–8, up to that many run at once,
 top first. Each card gets its own agent user (`agent`, `agent2`, …, created by the Docker image) and its own
 workspace that the other cards' agents can't read, so one card's checks can't touch another's files.

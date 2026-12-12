@@ -218,6 +218,15 @@ def test_repo_and_budget_validation(tmp_path):
     assert "max_day_usd: 12.5" in text and "check_command: pytest" in text
 
 
+def test_open_board_needs_an_explicit_answer(tmp_path):
+    answers = HAPPY[:11] + [",", "bob, anyone", "Anyone"] + HAPPY[12:]
+    rc, _, script, output = run(tmp_path, answers=answers)
+    assert rc == 0 and not script.answers
+    assert output.count("Enter at least one username") == 2
+    assert "Warning: anyone who can edit the board" in output
+    assert "allowed_members: []" in (tmp_path / "lights-out.yaml").read_text()
+
+
 def test_empty_secret_asked_again(tmp_path):
     rc, _, _, output = run(tmp_path, answers=["", "has space"] + HAPPY)
     assert rc == 0 and "must not be empty" in output
