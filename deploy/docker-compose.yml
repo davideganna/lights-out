@@ -7,7 +7,7 @@ services:
     volumes:
       - lights-out-data:/data
       - ./lights-out.yaml:/app/lights-out.yaml:ro
-      # GitHub App private key (see README "Using a GitHub App"):
+      # GitHub App private key (see docs/configuration.md "Using a GitHub App"):
       # - ./github-app.pem:/run/secrets/github-app.pem:ro
     ports:
       - "127.0.0.1:8080:8080"   # dashboard, reached through an SSH tunnel only

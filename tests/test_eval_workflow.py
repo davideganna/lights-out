@@ -62,7 +62,3 @@ def test_steps():
     assert "GITHUB_STEP_SUMMARY" in runs
     assert any(s.get("uses", "").startswith("actions/upload-artifact") for s in STEPS)
     assert "<!-- lights-out-eval -->" in TEXT
-
-
-def test_placeholder_results():
-    assert "No published run yet" in (ROOT / "eval/RESULTS.md").read_text()

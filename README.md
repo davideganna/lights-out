@@ -1,103 +1,106 @@
-# lights-out
+<div align="center">
 
-**Turn Trello cards (or Jira Cloud issues) into reviewed, CI-green, squash-merged pull requests on your
-GitHub repository, using Claude agents.** lights-out is a self-hosted orchestrator for small teams and solo
-developers who want to hand off PR-sized tickets: write a card, move it to *Queued*, and get a merged PR with a
-comment on the card. It polls your board, so it needs no public URL, and it ships a local dashboard
-(<http://localhost:8080/>) showing what the agent is doing and how well.
+# ⚡ lights-out
+
+**Tickets in, merged pull requests out.**
+
+Move a Trello card or Jira issue to *Queued* and walk away. Claude agents write the code,
+your tests and an independent reviewer check it, and it merges when CI is green.
+
+[![CI](https://github.com/davideganna/lights-out/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/davideganna/lights-out/actions/workflows/ci.yml)
+[![Docs](https://github.com/davideganna/lights-out/actions/workflows/docs.yml/badge.svg?branch=main)](https://davideganna.github.io/lights-out/)
+[![Release](https://img.shields.io/github/v/release/davideganna/lights-out)](https://github.com/davideganna/lights-out/releases/latest)
+[![Image](https://img.shields.io/badge/image-ghcr.io-2496ED?logo=docker&logoColor=white)](https://github.com/davideganna/lights-out/pkgs/container/lights-out)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
+[![License: MIT](https://img.shields.io/github/license/davideganna/lights-out)](LICENSE)
+
+[Quickstart](#quickstart) · [Documentation](https://davideganna.github.io/lights-out/) · [Security](docs/security.md) · [Changelog](CHANGELOG.md)
+
+</div>
+
+![The lights-out dashboard: merge rate, spend, time to merge and runs per day](docs/images/dashboard.png)
+
+<p align="center"><sub>The built-in dashboard, shown with made-up sample data.</sub></p>
+
+## Why lights-out
+
+Many tools stop at "PR opened" and leave the rest to you. lights-out takes the ticket all the way to merged, and is
+built around making that safe.
+
+- 🎫 **Your board is the interface.** Trello or Jira Cloud. Unclear card? It asks its questions right there.
+- 🔍 **Nobody marks their own homework.** The orchestrator runs your checks itself, and a separate read-only agent
+  reviews every change.
+- 🛑 **Risky changes wait for a human.** Changes to CI, dependencies, auth or migrations, and large diffs, are held for
+  your approval.
+- 🔐 **Self-hosted, your own keys.** It runs in your Docker. Agents run as an unprivileged user and never see your
+  GitHub or tracker tokens.
+- 💸 **A budget, not a surprise.** Spending limits per ticket and per day.
+- 📊 **See everything.** Outcomes, cost, timings and full agent transcripts on a local dashboard.
+
+## How it works
+
+```mermaid
+flowchart LR
+    Q([Queued]) --> T[Triage] --> I[Implement] --> C[Run checks] --> R[Review] --> P[Open PR] --> G[CI green] --> D([Merged])
+    T -. unclear .-> N([Needs Info])
+    C -. fails .-> I
+    R -. issues .-> I
+    G -. risky or large .-> H([Waits for you])
+```
+
+Every step shows on the card, which ends in **Done** with a link to the pull request. Details are in
+[How it works](docs/how-it-works.md).
+
+## Quickstart
 
 > **Status: beta.** Start with a repository you can afford to experiment on, protect its `main` branch
 > ([how](docs/security.md#branch-protection)) and keep the budgets low. No evaluation results are published yet.
 
-## Quickstart
+You need Docker Compose 2.24 or newer, a Trello board, a GitHub token, and a Claude credential (`ANTHROPIC_API_KEY` or
+`CLAUDE_CODE_OAUTH_TOKEN`). On Jira, follow [Using Jira](docs/configuration.md#using-jira) instead of step 2. The
+commands work in bash, zsh and PowerShell.
 
-You need Docker Compose 2.24 or newer, a Trello board (or a Jira Cloud project, see
-[Using Jira](docs/configuration.md#using-jira)), a GitHub token, and a Claude credential
-(`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`). The commands work in bash, zsh and PowerShell.
+1. Get the code and the image:
 
-1. `git clone https://github.com/davideganna/lights-out.git`, then `cd lights-out` and `docker compose pull`
-2. `docker compose run --rm -it -v "${PWD}:/out" lights-out init --out /out` walks you through the setup and
-   writes `.env` (secrets) and `lights-out.yaml` (everything else).
+   ```
+   git clone https://github.com/davideganna/lights-out.git
+   cd lights-out
+   docker compose pull
+   ```
+
+2. Run the guided setup. It checks each credential and writes `.env` and `lights-out.yaml`:
+
+   ```
+   docker compose run --rm -it -v "${PWD}:/out" lights-out init --out /out
+   ```
+
 3. In `docker-compose.yml`, uncomment the `./lights-out.yaml:/app/lights-out.yaml:ro` line.
-4. `docker compose run --rm lights-out doctor`
-5. `docker compose up -d`
-6. Write a card in **To Do** with a repository label, move it to **Queued**, and watch the dashboard at
-   <http://localhost:8080/>.
+4. Check everything, then start it:
 
-To process what is queued right now and exit instead of running the daemon:
-`docker compose run --rm lights-out run-once`.
+   ```
+   docker compose run --rm lights-out doctor
+   docker compose up -d
+   ```
 
-## How it works
+5. Write a card, give it its repository label, move it to **Queued**, and watch <http://localhost:8080/>.
 
-Move a card to **Queued** and Claude agents carry it through, one card at a time, top first:
-
-1. **Triage** (read-only): is this clear, PR-sized work? If not, the card goes to **Needs Info** with questions.
-2. **Implement**: code and tests in a fresh clone on branch `agent/<id>-<slug>`.
-3. **Check**: the orchestrator runs `make check` itself and sends failures back to the coder.
-4. **Review**: a separate read-only agent approves or sends issues back.
-5. **Deliver**: pushes the branch, opens a PR, waits for CI and squash-merges when it is green. The card gets a
-   comment and moves to **Done**.
-
-> **Security:** the dashboard links the agents' full transcripts (code and prompts) and has no login.
-> `docker-compose.yml` publishes it on `127.0.0.1` only. Don't expose it publicly; to view it remotely use an
-> SSH tunnel (`ssh -L 8080:localhost:8080 host`) or similar.
+> **Keep the dashboard private.** It has no login and links the agents' full transcripts, so it is published on
+> `127.0.0.1` only. To view it remotely, use an SSH tunnel: `ssh -L 8080:localhost:8080 host`.
 
 ## Documentation
 
-Full documentation: <https://davideganna.github.io/lights-out/>. Sources are in [`docs/`](docs/); to preview
-them locally run `pip install ".[docs]" && mkdocs serve` (or `mkdocs build --strict` to build them).
-
-- [Quick start](docs/quick-start.md), including manual setup and all commands
-- [How it works](docs/how-it-works.md): stages, card lifecycle, budgets, merge policy
-- [Configuration reference](docs/configuration.md): every setting, Jira, GitHub App, webhooks, `lights-out.yaml`
-- [Security model](docs/security.md) and branch protection
-- [Writing good cards](docs/writing-cards.md)
-- [Monitoring](docs/monitoring.md), [Evaluation](docs/evaluation.md), [Troubleshooting](docs/troubleshooting.md)
-- Deploying on a small VPS: [deploy/README.md](deploy/README.md)
-
-## Contributing and security reports
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
-
-## Layout
-
-| Module (in `src/lights_out/`) | Role |
+| | |
 |---|---|
-| `cli.py` | command-line entry point |
-| `setup_wizard.py` | `lights-out init`: interactive setup (checks credentials, writes `.env` and `lights-out.yaml`) |
-| `core/config.py` | env-based configuration, secret scrubbing |
-| `core/models.py` | ticket and comment data models |
-| `core/tracker.py` | the `Tracker` protocol the pipeline, scheduler, PR watcher and CLI depend on |
-| `integrations/trello.py` | board adapter (cards, comments, moves) |
-| `integrations/jira.py` | Jira Cloud adapter (issues, comments, status transitions) |
-| `integrations/github.py` | PRs, CI polling, merge |
-| `integrations/github_auth.py` | GitHub credentials: personal token or GitHub App installation tokens |
-| `integrations/alerts.py` | alert messages to `ALERT_WEBHOOK_URL` |
-| `orchestration/workspace.py` | clone/branch/commit/push, runs checks as the agent user, bootstraps empty repos |
-| `agents/agents.py` / `agents/prompts.py` | triage, coder and reviewer agents (Claude Agent SDK) |
-| `agents/risk.py` | deterministic risk flags: diff changes that weaken tests or CI |
-| `core/routing.py` | card label → repository |
-| `orchestration/pipeline.py` | one card end to end |
-| `orchestration/policy.py` | merge policy: does a change need a human before merging (pure, no I/O) |
-| `orchestration/followup.py` | PR watcher: merge on approval, sync hand merges and closes, PR revisions |
-| `orchestration/webhooks.py` | optional Trello and GitHub webhook listener (hosted mode) |
-| `orchestration/health.py` | heartbeat served by `/healthz` |
-| `orchestration/scheduler.py` | queue watcher (polls Queued), budgets, recovery, report server |
-| `eval/` (repo root) and `eval/` (in `src/lights_out/`) | sample repository, evaluation tasks and the `lights-out eval` runner |
-| `reporting/store.py` | SQLite run log and per-run stage timeline |
-| `reporting/report.py` / `templates/dashboard.html` | dashboard data (`data.json`) and the self-contained dashboard page |
+| [Quick start](docs/quick-start.md) | guided and manual setup, all commands |
+| [Writing good cards](docs/writing-cards.md) | what makes a ticket succeed |
+| [Configuration](docs/configuration.md) | every setting, Jira, GitHub App, webhooks |
+| [Security model](docs/security.md) | what the agents can see, branch protection, egress allow-list |
+| [Deploying on a small VPS](deploy/README.md) | HTTPS and webhooks with Caddy |
+| [Monitoring](docs/monitoring.md), [Evaluation](docs/evaluation.md), [Troubleshooting](docs/troubleshooting.md) | running it day to day |
 
-## Development
+## Contributing
 
-`make check` runs ruff and the test suite (it creates a local `.venv`). Without a local Python:
-`docker build -f docker/Dockerfile.test -t lights-out-test . && docker run --rm lights-out-test`.
-CI runs `make check` and builds the Docker image on every push and pull request.
+Bug reports and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Please report vulnerabilities
+privately, as described in [SECURITY.md](SECURITY.md).
 
-Releases are described in [RELEASING.md](RELEASING.md): pushing a tag `vX.Y.Z` triggers
-`.github/workflows/release.yml`, which publishes the image and a GitHub Release.
-
-See [ROADMAP.md](ROADMAP.md) for what's next and [CHANGELOG.md](CHANGELOG.md) for what changed.
-
-## License
-
-[MIT](LICENSE)
+[MIT](LICENSE) licensed.

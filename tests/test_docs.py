@@ -113,6 +113,14 @@ def test_community_files_exist_and_are_linked():
         assert f"({name})" in readme
 
 
+def test_readme_relative_links_exist():
+    readme = (ROOT / "README.md").read_text()
+    links = re.findall(r"\]\(((?!https?:|#)[^)]+)\)", readme)
+    assert "docs/images/dashboard.png" in links
+    for link in links:
+        assert (ROOT / link.split("#")[0]).exists(), link
+
+
 def test_readme_links_to_the_site_and_does_not_duplicate_pages():
     readme = (ROOT / "README.md").read_text()
     assert SITE_URL in readme or "docs/" in readme

@@ -10,6 +10,36 @@ the approach. Report vulnerabilities privately, see [SECURITY.md](SECURITY.md).
   `docker build -f docker/Dockerfile.test -t lights-out-test . && docker run --rm lights-out-test`
 - Tests are deterministic and need no network, credentials or Claude calls.
 - `make fmt` formats the code.
+- Documentation is in `docs/`: preview it with `pip install ".[docs]" && mkdocs serve`.
+- Maintainers: see [RELEASING.md](RELEASING.md) to publish a version.
+
+## Where things are
+
+| Module (in `src/lights_out/`) | Role |
+|---|---|
+| `cli.py` | command-line entry point |
+| `setup_wizard.py` | `lights-out init`: interactive setup (checks credentials, writes `.env` and `lights-out.yaml`) |
+| `core/config.py` | env-based configuration, secret scrubbing |
+| `core/models.py` | ticket and comment data models |
+| `core/tracker.py` | the `Tracker` protocol the pipeline, scheduler, PR watcher and CLI depend on |
+| `integrations/trello.py` | board adapter (cards, comments, moves) |
+| `integrations/jira.py` | Jira Cloud adapter (issues, comments, status transitions) |
+| `integrations/github.py` | PRs, CI polling, merge |
+| `integrations/github_auth.py` | GitHub credentials: personal token or GitHub App installation tokens |
+| `integrations/alerts.py` | alert messages to `ALERT_WEBHOOK_URL` |
+| `orchestration/workspace.py` | clone/branch/commit/push, runs checks as the agent user, bootstraps empty repos |
+| `agents/agents.py` / `agents/prompts.py` | triage, coder and reviewer agents (Claude Agent SDK) |
+| `agents/risk.py` | deterministic risk flags: diff changes that weaken tests or CI |
+| `core/routing.py` | card label → repository |
+| `orchestration/pipeline.py` | one card end to end |
+| `orchestration/policy.py` | merge policy: does a change need a human before merging (pure, no I/O) |
+| `orchestration/followup.py` | PR watcher: merge on approval, sync hand merges and closes, PR revisions |
+| `orchestration/webhooks.py` | optional Trello and GitHub webhook listener (hosted mode) |
+| `orchestration/health.py` | heartbeat served by `/healthz` |
+| `orchestration/scheduler.py` | queue watcher (polls Queued), budgets, recovery, report server |
+| `eval/` (repo root) and `eval/` (in `src/lights_out/`) | sample repository, evaluation tasks and the `lights-out eval` runner |
+| `reporting/store.py` | SQLite run log and per-run stage timeline |
+| `reporting/report.py` / `templates/dashboard.html` | dashboard data (`data.json`) and the self-contained dashboard page |
 
 ## Pull requests
 
