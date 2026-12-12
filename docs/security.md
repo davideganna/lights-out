@@ -45,7 +45,7 @@ With `ALLOWED_MEMBERS` set, a card is processed only if the member who moved it 
 list; otherwise it goes to Needs Info without any agent call. Comments by other members are left out of what
 the agents read (lights-out's own comments are kept). If the list is empty, any board member can queue work,
 and anyone who can edit the board can give orders to an agent with merge rights; `run` and `doctor` warn about
-it. Set it.
+it. Set it. `lights-out init` sets it to you, and leaves it empty only if you answer `anyone`.
 
 ## The merge policy and risk flags
 

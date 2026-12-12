@@ -31,6 +31,7 @@ GITHUB_PERMISSIONS = (
 CLAUDE_VARS = {"oauth": "CLAUDE_CODE_OAUTH_TOKEN", "api-key": "ANTHROPIC_API_KEY"}
 DEFAULT_BUDGET = "25"
 DEFAULT_CHECK = "make check"
+ANYONE = "anyone"  # the explicit answer for "no member allow-list"
 
 
 class SetupError(RuntimeError):
@@ -272,7 +273,17 @@ class _Wizard:
 
     def optional(self, user: str) -> tuple[list[str], float, str]:
         self.say("\n4. Optional settings.")
-        members = parse_members(self.ask("Trello usernames allowed to queue cards (comma-separated)", user))
+        while True:
+            members = parse_members(
+                self.ask(f"Trello usernames allowed to queue cards (comma-separated, or '{ANYONE}')", user)
+            )
+            if members == [ANYONE]:
+                self.say("Warning: anyone who can edit the board can now give orders to an agent with merge rights.")
+                members = []
+                break
+            if members and ANYONE not in members:
+                break
+            self.say(f"Enter at least one username, or only '{ANYONE}' to let every board member queue cards.")
         while True:
             raw = self.ask("Daily budget in USD", DEFAULT_BUDGET)
             try:

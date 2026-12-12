@@ -1,17 +1,29 @@
 # Quick start
 
 You need Docker with Compose 2.24 or newer, a Trello board (or a Jira Cloud project), a GitHub repository and
-a Claude credential.
+a Claude credential. The commands work in bash, zsh and PowerShell (on Windows, use Docker Desktop).
 
-1. Build the image: `docker compose build`
+lights-out is in beta: start with a repository you can afford to experiment on, and
+[protect its base branch](security.md#branch-protection) first.
+
+1. Get the code and the published image:
+
+    ```
+    git clone https://github.com/davideganna/lights-out.git
+    cd lights-out
+    docker compose pull
+    ```
+
+    To build the image from your checkout instead, run `docker compose build`.
 2. Run the guided setup:
 
     ```
-    docker compose run --rm -it -v "$PWD:/out" lights-out init --out /out
+    docker compose run --rm -it -v "${PWD}:/out" lights-out init --out /out
     ```
 
     It asks for your Trello key and token and picks the board, asks for a GitHub token and the repositories
-    (with a Trello label each), asks for the Claude credential, and checks each one right away. It then writes
+    (with a Trello label each), asks for the Claude credential, and checks each one right away. It also asks who may queue cards: the
+    default is only you, and opening it to the whole board takes an explicit `anyone`. It then writes
     `.env` (mode 600, the secrets) and `lights-out.yaml` (everything else), and offers to create the board
     columns and labels and to bootstrap empty repositories. It refuses to overwrite existing files unless you
     pass `--force`, and Ctrl-C before the end writes nothing.
@@ -25,7 +37,7 @@ Then write a card (see [Writing good cards](writing-cards.md)), give it a reposi
 
 ## Manual setup
 
-Instead of `init`, do it by hand:
+Instead of `init`, do it by hand in your clone:
 
 1. Credentials: copy [`.env.example`](https://github.com/davideganna/lights-out/blob/main/.env.example) to
    `.env` and fill it in. Other settings can go in `.env` or in `lights-out.yaml` (see
@@ -47,7 +59,7 @@ Instead of `init`, do it by hand:
 
     `docker compose pull` uses the published image `ghcr.io/davideganna/lights-out:latest` (no local build).
     `docker compose build` builds from your checkout instead, for local changes or unreleased code. To pin a
-    release, change the `:latest` tag in `docker-compose.yml` to a version such as `:0.2.0`. `doctor` also
+    release, change the `:latest` tag in `docker-compose.yml` to a version such as `:0.1.0`. `doctor` also
     checks the Claude credentials with a tiny real request, well under one cent. If you set
     `ALERT_WEBHOOK_URL`, send a test message with `docker compose run --rm lights-out test-alert`.
 3. Create any missing board columns and repository labels:

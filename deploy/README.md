@@ -75,7 +75,7 @@ Create the two files with the interactive setup (a plain `docker run`, because `
 until `.env` and `lights-out.yaml` exist):
 
 ```bash
-docker run --rm -it -v "$PWD:/out" ghcr.io/davideganna/lights-out:latest init --out /out
+docker run --rm -it -v "${PWD}:/out" ghcr.io/davideganna/lights-out:latest init --out /out
 ```
 
 Or write them by hand from `.env.example` and the docs section
