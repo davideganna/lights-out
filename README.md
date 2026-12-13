@@ -3,8 +3,7 @@
 **Turn Trello cards (or Jira Cloud issues) into reviewed, CI-green, squash-merged pull requests on your
 GitHub repository, using Claude agents.** lights-out is a self-hosted orchestrator for small teams and solo
 developers who want to hand off PR-sized tickets: write a card, move it to *Queued*, and get a merged PR with a
-comment on the card. It polls your board, so it needs no public URL, and it ships a local dashboard
-(<http://localhost:8080/>) showing what the agent is doing and how well.
+comment on the card. It polls your board, so it needs no public URL, and it ships a local dashboard showing what the agent is doing and how well.
 
 > **Status: beta.** Start with a repository you can afford to experiment on, protect its `main` branch
 > ([how](docs/security.md#branch-protection)) and keep the budgets low. No evaluation results are published yet.
